@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MindPulse</string>
+    <string name="accessibility_service_label">MindPulse Scroll Counter</string>
+    <string name="accessibility_service_description">Counts short-form video scrolls on Instagram Reels, YouTube Shorts, Facebook Reels, and Snapchat Spotlight strictly on-device. Never reads messages or personal video content.</string>
+    <string name="widget_brain_state_label">MindPulse Brain State (2x2)</string>
+    <string name="widget_brain_state_description">Live NeuroCore brain state, daily reel count, and streak flame.</string>
+    <string name="widget_battle_label">MindPulse Scroll Battle (4x2)</string>
+    <string name="widget_battle_description">Today\'s progress bar and live 1v1 Scroll Battle score against your top rival.</string>
+</resources>

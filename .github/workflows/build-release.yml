@@ -1,0 +1,92 @@
+name: Build & Release MindPulse APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Test, Sign & Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant gradlew execute permission
+        run: chmod +x gradlew
+
+      - name: Prepare Release Signing Keystore
+        run: |
+          mkdir -p keystore
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > keystore/release.jks
+          else
+            keytool -genkeypair -v \
+              -keystore keystore/release.jks \
+              -storetype PKCS12 \
+              -alias "${RELEASE_KEY_ALIAS:-mindpulse}" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "${RELEASE_STORE_PASSWORD:-mindpulse-release-pass}" \
+              -keypass "${RELEASE_KEY_PASSWORD:-mindpulse-release-pass}" \
+              -dname "CN=MindPulse, OU=Mobile, O=MindPulse, L=San Francisco, ST=CA, C=US"
+          fi
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+
+      - name: Run Unit Tests & Assemble Release APK
+        run: ./gradlew testDebugUnitTest assembleRelease --stacktrace
+        env:
+          RELEASE_STORE_FILE: keystore/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || 'mindpulse-release-pass' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'mindpulse' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'mindpulse-release-pass' }}
+
+      - name: Verify APK Signature & Package Release Asset
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER_BIN="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER_BIN" verify --print-certs "$APK_PATH"
+          mkdir -p dist
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          else
+            TAG_NAME="v1.0.0-${GITHUB_RUN_NUMBER}"
+          fi
+          cp "$APK_PATH" "dist/MindPulse-${TAG_NAME}.apk"
+          echo "APK_ARTIFACT=dist/MindPulse-${TAG_NAME}.apk" >> "$GITHUB_ENV"
+          ls -lh "dist/MindPulse-${TAG_NAME}.apk"
+
+      - name: Upload Signed APK Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mindpulse-signed-apk
+          path: ${{ env.APK_ARTIFACT }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "MindPulse ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: ${{ env.APK_ARTIFACT }}
