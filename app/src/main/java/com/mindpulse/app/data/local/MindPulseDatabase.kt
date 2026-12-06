@@ -8,13 +8,15 @@ import androidx.room.RoomDatabase
         DailyLogEntity::class,
         ScrollEventEntity::class,
         FriendEntity::class,
-        DetoxWindowEntity::class
+        DetoxWindowEntity::class,
+        FocusSessionEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MindPulseDatabase : RoomDatabase() {
     abstract fun scrollLogDao(): ScrollLogDao
     abstract fun friendDao(): FriendDao
     abstract fun detoxWindowDao(): DetoxWindowDao
+    abstract fun focusSessionDao(): FocusSessionDao
 }

@@ -1,6 +1,13 @@
 package com.mindpulse.app.ui.navigation
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,6 +17,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -65,7 +74,22 @@ fun MindPulseNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = startDestination
+        startDestination = startDestination,
+        enterTransition = {
+            slideInHorizontally(initialOffsetX = { it / 8 }, animationSpec = tween(260)) +
+                fadeIn(animationSpec = tween(220))
+        },
+        exitTransition = {
+            fadeOut(animationSpec = tween(180))
+        },
+        popEnterTransition = {
+            slideInHorizontally(initialOffsetX = { -it / 8 }, animationSpec = tween(240)) +
+                fadeIn(animationSpec = tween(200))
+        },
+        popExitTransition = {
+            slideOutHorizontally(targetOffsetX = { it / 8 }, animationSpec = tween(220)) +
+                fadeOut(animationSpec = tween(180))
+        }
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
@@ -135,28 +159,32 @@ private fun MainShellScreen(
         containerColor = colors.canvas,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
-            NavigationBar(
-                containerColor = colors.card
-            ) {
-                MainTab.entries.forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        icon = {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label
+            Column {
+                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                NavigationBar(
+                    containerColor = colors.card,
+                    tonalElevation = 0.dp
+                ) {
+                    MainTab.entries.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = selectedTabIndex == index,
+                            onClick = { selectedTabIndex = index },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label
+                                )
+                            },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = colors.cobalt,
+                                selectedTextColor = colors.cobalt,
+                                indicatorColor = colors.cobaltSoft,
+                                unselectedIconColor = colors.inkSecondary,
+                                unselectedTextColor = colors.inkSecondary
                             )
-                        },
-                        label = { Text(tab.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.cobalt,
-                            selectedTextColor = colors.cobalt,
-                            indicatorColor = colors.cobaltSoft,
-                            unselectedIconColor = colors.inkSecondary,
-                            unselectedTextColor = colors.inkSecondary
                         )
-                    )
+                    }
                 }
             }
         }
@@ -166,14 +194,20 @@ private fun MainShellScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (MainTab.entries[selectedTabIndex]) {
-                MainTab.HOME -> DashboardScreen(
-                    onOpenSettings = onOpenSettings,
-                    onOpenPermissions = onOpenPermissions
-                )
-                MainTab.LIMITS -> LimitsScreen()
-                MainTab.BATTLES -> BattlesScreen()
-                MainTab.INSIGHTS -> InsightsScreen()
+            Crossfade(
+                targetState = MainTab.entries[selectedTabIndex],
+                animationSpec = tween(durationMillis = 200),
+                label = "mainTabCrossfade"
+            ) { currentTab ->
+                when (currentTab) {
+                    MainTab.HOME -> DashboardScreen(
+                        onOpenSettings = onOpenSettings,
+                        onOpenPermissions = onOpenPermissions
+                    )
+                    MainTab.LIMITS -> LimitsScreen()
+                    MainTab.BATTLES -> BattlesScreen()
+                    MainTab.INSIGHTS -> InsightsScreen()
+                }
             }
         }
     }

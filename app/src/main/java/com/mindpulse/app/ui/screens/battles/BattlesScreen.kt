@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +60,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,8 +85,6 @@ fun BattlesScreen(
 
     val rival = state.primaryRival
     val userCount = state.userTodayCount
-    val rivalCount = rival?.dailyCount ?: 31
-    val isWinning = userCount <= rivalCount
 
     Column(
         modifier = Modifier
@@ -106,7 +106,7 @@ fun BattlesScreen(
                     color = colors.inkPrimary
                 )
                 Text(
-                    text = "Lower reel count wins the day",
+                    text = "Lower daily reel count wins the day",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
@@ -123,142 +123,243 @@ fun BattlesScreen(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Challenge", style = MaterialTheme.typography.labelLarge)
+                Text("Add Rival", style = MaterialTheme.typography.labelLarge)
             }
         }
 
-        // Active 1v1 Battle Arena Card
-        MindPulseCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusPill(
-                    text = if (isWinning) "You're Winning • Lower count wins" else "Trailing • Pause Reels",
-                    accentColor = if (isWinning) colors.fresh else colors.fried,
-                    containerColor = if (isWinning) colors.freshSoft else colors.friedSoft
-                )
-                Text(
-                    text = state.midnightCountdown,
-                    style = MaterialTheme.typography.labelMedium.tabular(),
-                    color = colors.inkSecondary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Side-by-Side Comparison
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        if (rival == null) {
+            // Zero-Demo-Data Challenge Card
+            MindPulseCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     AvatarBadge(
                         avatarId = state.preferences.avatarId,
-                        size = 54.dp,
-                        selected = isWinning
+                        size = 72.dp,
+                        selected = true,
+                        animated = true
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "YOU",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkSecondary
-                    )
-                    Text(
-                        text = "$userCount reels",
-                        style = MaterialTheme.typography.titleLarge.tabular(),
-                        fontWeight = FontWeight.Bold,
+                        text = "No Active Rivals Yet",
+                        style = MaterialTheme.typography.titleLarge,
                         color = colors.inkPrimary
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Share your invite code or add a friend locally to track head-to-head 1v1 Scroll Battles.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Shareable Invite Code Strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.subtleSurface)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "YOUR INVITE CODE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkSecondary
+                            )
+                            Text(
+                                text = state.preferences.inviteCode,
+                                style = MaterialTheme.typography.titleLarge.tabular(),
+                                fontWeight = FontWeight.Bold,
+                                color = colors.cobalt
+                            )
+                        }
+                        Row {
+                            IconButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(
+                                        ClipData.newPlainText("MindPulse Invite", state.preferences.inviteCode)
+                                    )
+                                    Toast.makeText(context, "Invite code copied", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy invite code")
+                            }
+                            IconButton(
+                                onClick = {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "Battle me on MindPulse! Invite code: ${state.preferences.inviteCode} — lowest daily reel count wins."
+                                        )
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Battle Invite"))
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share invite")
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = { showChallengeSheet = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.cobalt,
+                            contentColor = colors.card
+                        )
+                    ) {
+                        Text("Challenge a Friend")
+                    }
                 }
+            }
+        } else {
+            val rivalCount = rival.dailyCount
+            val isWinning = userCount <= rivalCount
+
+            // Active 1v1 Battle Arena Card
+            MindPulseCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusPill(
+                        text = if (isWinning) "You're Winning • Lower count wins" else "Trailing • Pause Reels",
+                        accentColor = if (isWinning) colors.fresh else colors.fried,
+                        containerColor = if (isWinning) colors.freshSoft else colors.friedSoft
+                    )
+                    Text(
+                        text = state.midnightCountdown,
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        color = colors.inkSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        AvatarBadge(
+                            avatarId = state.preferences.avatarId,
+                            size = 58.dp,
+                            selected = isWinning,
+                            animated = true
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "YOU",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSecondary
+                        )
+                        Text(
+                            text = "$userCount reels",
+                            style = MaterialTheme.typography.titleLarge.tabular(),
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.subtleSurface)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "VS",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkSecondary
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        AvatarBadge(
+                            avatarId = rival.avatarId,
+                            size = 58.dp,
+                            selected = !isWinning,
+                            animated = true
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = rival.displayName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSecondary
+                        )
+                        Text(
+                            text = "$rivalCount reels",
+                            style = MaterialTheme.typography.titleLarge.tabular(),
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                val totalCombined = (userCount + rivalCount).coerceAtLeast(1)
+                val userShare = if (userCount == rivalCount) {
+                    0.5f
+                } else {
+                    (rivalCount.toFloat() / totalCombined.toFloat()).coerceIn(0.15f, 0.85f)
+                }
+                val animatedShare by animateFloatAsState(
+                    targetValue = userShare,
+                    animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+                    label = "tugOfWar"
+                )
 
                 Box(
                     modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
                         .clip(CircleShape)
-                        .background(colors.subtleSurface)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .background(colors.fried.copy(alpha = 0.28f))
                 ) {
-                    Text(
-                        text = "VS",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkSecondary
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedShare)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(if (isWinning) colors.fresh else colors.strained)
                     )
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    AvatarBadge(
-                        avatarId = rival?.avatarId ?: AvatarId.HEX,
-                        size = 54.dp,
-                        selected = !isWinning
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = (rival?.displayName ?: "Hamza").uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Resets at Midnight",
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary
                     )
                     Text(
-                        text = "$rivalCount reels",
-                        style = MaterialTheme.typography.titleLarge.tabular(),
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkPrimary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Animated Tug-of-War Bar (Higher green share = You are lower/winning)
-            val totalCombined = (userCount + rivalCount).coerceAtLeast(1)
-            val userShare = if (userCount == rivalCount) {
-                0.5f
-            } else {
-                // Lower count claims larger winning portion of the arena bar
-                (rivalCount.toFloat() / totalCombined.toFloat()).coerceIn(0.15f, 0.85f)
-            }
-            val animatedShare by animateFloatAsState(
-                targetValue = userShare,
-                animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-                label = "tugOfWar"
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(12.dp)
-                    .clip(CircleShape)
-                    .background(colors.fried.copy(alpha = 0.28f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedShare)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(if (isWinning) colors.fresh else colors.strained)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Reset at Midnight",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary
-                )
-                if (rival != null) {
-                    Text(
-                        text = "Tap any friend below to switch rival",
+                        text = "Tap a friend below to switch rival",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.cobalt
                     )
@@ -268,7 +369,7 @@ fun BattlesScreen(
 
         // Leaderboard Section
         Text(
-            text = "FRIENDS LEADERBOARD",
+            text = "LEADERBOARD",
             style = MaterialTheme.typography.labelSmall,
             color = colors.inkSecondary
         )
@@ -282,11 +383,7 @@ fun BattlesScreen(
 
                 MindPulseCard(
                     modifier = Modifier.fillMaxWidth(),
-                    containerColor = when {
-                        entry.isCurrentUser -> colors.cobaltSoft
-                        entry.isPrimaryRival -> colors.card
-                        else -> colors.card
-                    },
+                    containerColor = if (entry.isCurrentUser) colors.cobaltSoft else colors.card,
                     borderColor = when {
                         entry.isCurrentUser -> colors.cobalt.copy(alpha = 0.45f)
                         entry.isPrimaryRival -> colors.strained.copy(alpha = 0.55f)
@@ -319,8 +416,9 @@ fun BattlesScreen(
 
                         AvatarBadge(
                             avatarId = entry.avatarId,
-                            size = 40.dp,
-                            selected = entry.isCurrentUser || entry.isPrimaryRival
+                            size = 44.dp,
+                            selected = entry.isCurrentUser || entry.isPrimaryRival,
+                            animated = true
                         )
 
                         Spacer(modifier = Modifier.width(12.dp))
@@ -366,6 +464,19 @@ fun BattlesScreen(
                                 leadingDot = false
                             )
                         }
+
+                        if (!entry.isCurrentUser) {
+                            IconButton(
+                                onClick = { viewModel.deleteFriend(entry.id) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove rival",
+                                    tint = colors.inkSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -375,8 +486,8 @@ fun BattlesScreen(
     if (showChallengeSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var rivalName by remember { mutableStateOf("") }
-        var selectedAvatar by remember { mutableStateOf(AvatarId.WAVE) }
-        var startingReels by remember { mutableIntStateOf(28) }
+        var selectedAvatar by remember { mutableStateOf(AvatarId.PIP) }
+        var startingReels by remember { mutableIntStateOf(15) }
 
         ModalBottomSheet(
             onDismissRequest = { showChallengeSheet = false },
@@ -390,7 +501,7 @@ fun BattlesScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Challenge a Friend",
+                    text = "Add Battle Rival",
                     style = MaterialTheme.typography.headlineSmall,
                     color = colors.inkPrimary
                 )
@@ -436,7 +547,7 @@ fun BattlesScreen(
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            "Battle me on MindPulse! Use invite code ${state.preferences.inviteCode} — lowest daily reel count wins."
+                                            "Battle me on MindPulse! Invite code: ${state.preferences.inviteCode} — lowest daily reel count wins."
                                         )
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "Share Battle Invite"))
@@ -449,48 +560,52 @@ fun BattlesScreen(
                     }
                 }
 
-                // Add Local / Simulated Rival Form
-                Text(
-                    text = "OR ADD A LOCAL BATTLE RIVAL",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkSecondary
-                )
-
                 OutlinedTextField(
                     value = rivalName,
                     onValueChange = { if (it.length <= 18) rivalName = it },
-                    label = { Text("Friend's Name") },
-                    placeholder = { Text("e.g. Tariq") },
+                    label = { Text("Rival's Name") },
+                    placeholder = { Text("e.g. Maya") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AvatarId.entries.take(6).forEach { avatar ->
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { selectedAvatar = avatar },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selectedAvatar == avatar) colors.cobaltSoft else colors.subtleSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selectedAvatar == avatar) colors.cobalt else colors.border
-                            )
+                Text(
+                    text = "RIVAL AVATAR",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkSecondary
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AvatarId.entries.chunked(4).forEach { rowAvatars ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AvatarBadge(
-                                    avatarId = avatar,
-                                    size = 34.dp,
-                                    selected = selectedAvatar == avatar
-                                )
+                            rowAvatars.forEach { avatar ->
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedAvatar = avatar },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selectedAvatar == avatar) colors.cobaltSoft else colors.subtleSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selectedAvatar == avatar) colors.cobalt else colors.border
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AvatarBadge(
+                                            avatarId = avatar,
+                                            size = 38.dp,
+                                            selected = selectedAvatar == avatar,
+                                            animated = true
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -504,8 +619,8 @@ fun BattlesScreen(
                     )
                     Slider(
                         value = startingReels.toFloat(),
-                        onValueChange = { startingReels = it.roundToInt().coerceIn(5, 90) },
-                        valueRange = 5f..90f,
+                        onValueChange = { startingReels = it.roundToInt().coerceIn(0, 90) },
+                        valueRange = 0f..90f,
                         colors = SliderDefaults.colors(
                             thumbColor = colors.cobalt,
                             activeTrackColor = colors.cobalt
@@ -533,7 +648,7 @@ fun BattlesScreen(
                     }
                     Button(
                         onClick = {
-                            val nameToAdd = rivalName.trim().ifBlank { "Tariq" }
+                            val nameToAdd = rivalName.trim().ifBlank { "Maya" }
                             viewModel.addLocalRival(nameToAdd, selectedAvatar, startingReels)
                             showChallengeSheet = false
                         },

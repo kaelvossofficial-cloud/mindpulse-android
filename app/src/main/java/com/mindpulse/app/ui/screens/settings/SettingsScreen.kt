@@ -1,5 +1,6 @@
 package com.mindpulse.app.ui.screens.settings
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,17 +22,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +57,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.text.font.FontWeight
 import com.mindpulse.app.BuildConfig
 import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.domain.model.ThemePreference
@@ -80,6 +86,7 @@ fun SettingsScreen(
     val haptics = LocalHapticFeedback.current
 
     var editableName by remember(prefs.displayName) { mutableStateOf(prefs.displayName) }
+    var showClearDataDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -112,10 +119,10 @@ fun SettingsScreen(
             )
         }
 
-        // Profile & Avatar Card
+        // Profile & Cute Animated Avatar Card
         MindPulseCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "PROFILE & AVATAR",
+                text = "PROFILE & COMPANION AVATAR",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.inkSecondary
             )
@@ -127,8 +134,9 @@ fun SettingsScreen(
             ) {
                 AvatarBadge(
                     avatarId = prefs.avatarId,
-                    size = 52.dp,
-                    selected = true
+                    size = 54.dp,
+                    selected = true,
+                    animated = true
                 )
                 OutlinedTextField(
                     value = editableName,
@@ -155,45 +163,36 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AvatarId.entries.take(4).forEach { avatar ->
-                    AvatarPickChip(
-                        avatar = avatar,
-                        selected = avatar == prefs.avatarId,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.updateProfile(editableName, avatar) }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AvatarId.entries.drop(4).forEach { avatar ->
-                    AvatarPickChip(
-                        avatar = avatar,
-                        selected = avatar == prefs.avatarId,
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.updateProfile(editableName, avatar) }
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AvatarId.entries.chunked(4).forEach { rowAvatars ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowAvatars.forEach { avatar ->
+                            AvatarPickChip(
+                                avatar = avatar,
+                                selected = avatar == prefs.avatarId,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.updateProfile(editableName, avatar)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Home Screen Widgets Preview & Pin Card
+        // Upgraded Home Screen Widgets Live Preview & Pin Card
         MindPulseCard(modifier = Modifier.fillMaxWidth()) {
             val summary = state.todaySummary
             val neuro = summary.neuroState
             val stateColor = colors.colorFor(neuro)
-            val stateSoft = colors.softColorFor(neuro)
             val rival = state.primaryRival
-            val rivalName = rival?.displayName ?: "Hamza"
-            val rivalCount = rival?.dailyCount ?: 31
-            val isWinning = summary.totalCount <= rivalCount
+            val hasRival = rival != null
+            val isWinning = rival == null || summary.totalCount <= rival.dailyCount
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -206,9 +205,9 @@ fun SettingsScreen(
                     color = colors.inkSecondary
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Live preview of your Glance home-screen widgets:",
+                text = "Live preview of your upgraded Glance widgets with your companion avatar:",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary
             )
@@ -217,37 +216,62 @@ fun SettingsScreen(
             // 2x2 Brain State Preview
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = colors.canvas,
                 border = BorderStroke(1.dp, colors.border)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StreakFlameBadge(streakDays = state.streakDays)
+                            StatusPill(
+                                text = "${state.focusScore}pt",
+                                accentColor = colors.cobalt,
+                                containerColor = colors.cobaltSoft,
+                                leadingDot = false
+                            )
+                        }
+                        Text(
+                            text = "2x2 STATE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSecondary
+                        )
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        NeuroCoreMascot(state = neuro, size = 46.dp)
+                        NeuroCoreMascot(state = neuro, size = 48.dp, interactive = false)
                         Column {
                             Text(
                                 text = "${summary.totalCount}/${prefs.dailyLimit}",
-                                style = MaterialTheme.typography.titleMedium.tabular(),
+                                style = MaterialTheme.typography.titleLarge.tabular(),
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
-                            Text(
-                                text = "2x2 BRAIN STATE • ${neuro.badgeLabel.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = stateColor
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                AvatarBadge(avatarId = prefs.avatarId, size = 18.dp, animated = true)
+                                Text(
+                                    text = "${prefs.displayName} • ${state.watchTimeFormatted}",
+                                    style = MaterialTheme.typography.labelSmall.tabular(),
+                                    color = colors.inkSecondary
+                                )
+                            }
                         }
                     }
-                    StreakFlameBadge(streakDays = state.streakDays)
                 }
             }
 
@@ -256,7 +280,7 @@ fun SettingsScreen(
             // 4x2 Scroll Battle Preview
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = colors.canvas,
                 border = BorderStroke(1.dp, colors.border)
             ) {
@@ -272,14 +296,26 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "4x2 SCROLL BATTLE",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "4x2 SCROLL BATTLE • ${state.focusScore}pt",
+                            style = MaterialTheme.typography.labelSmall.tabular(),
                             color = colors.inkSecondary
                         )
                         StatusPill(
-                            text = if (isWinning) "Winning" else "Trailing",
-                            accentColor = if (isWinning) colors.fresh else colors.fried,
-                            containerColor = if (isWinning) colors.freshSoft else colors.friedSoft,
+                            text = when {
+                                !hasRival -> "Challenge"
+                                isWinning -> "Winning"
+                                else -> "Trailing"
+                            },
+                            accentColor = when {
+                                !hasRival -> colors.cobalt
+                                isWinning -> colors.fresh
+                                else -> colors.fried
+                            },
+                            containerColor = when {
+                                !hasRival -> colors.cobaltSoft
+                                isWinning -> colors.freshSoft
+                                else -> colors.friedSoft
+                            },
                             leadingDot = false
                         )
                     }
@@ -298,12 +334,34 @@ fun SettingsScreen(
                                 .background(stateColor)
                         )
                     }
-                    Text(
-                        text = "You ${summary.totalCount} vs $rivalName $rivalCount • ${neuro.title}",
-                        style = MaterialTheme.typography.bodySmall.tabular(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.inkPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AvatarBadge(avatarId = prefs.avatarId, size = 22.dp, animated = true)
+                        if (rival != null) {
+                            Text(
+                                text = "You ${summary.totalCount} vs",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkPrimary
+                            )
+                            AvatarBadge(avatarId = rival.avatarId, size = 22.dp, animated = true)
+                            Text(
+                                text = "${rival.displayName} ${rival.dailyCount}",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkPrimary
+                            )
+                        } else {
+                            Text(
+                                text = "${state.watchTimeFormatted} watched • Tap to add rival",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkPrimary
+                            )
+                        }
+                    }
                 }
             }
 
@@ -389,43 +447,81 @@ fun SettingsScreen(
             }
         }
 
-        // Developer Tools Card
+        // Engine Diagnostics, Testing & Data Export Card
         MindPulseCard(modifier = Modifier.fillMaxWidth()) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.BugReport, contentDescription = null, tint = colors.strained)
-                Text(
-                    text = "DEVELOPER TOOLS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkSecondary
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.BugReport, contentDescription = null, tint = colors.cobalt)
+                    Text(
+                        text = "ENGINE DIAGNOSTICS & TOOLS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkSecondary
+                    )
+                }
+                StatusPill(
+                    text = if (state.accessibilityGranted) "Sensor Active" else "Sensor Off",
+                    accentColor = if (state.accessibilityGranted) colors.fresh else colors.strained,
+                    containerColor = if (state.accessibilityGranted) colors.freshSoft else colors.strainedSoft
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Current count: ${state.todaySummary.totalCount} / ${prefs.dailyLimit} reels. Test NeuroCore states, Glance widget refreshes, and the Scroll Block Shield immediately.",
+                text = "Last surface: ${state.diagnostics.lastPlatformLabel} • ${state.diagnostics.lastDecisionSummary}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary
+            )
+            Text(
+                text = "Live count: ${state.todaySummary.totalCount} / ${prefs.dailyLimit} reels • Session captured: ${state.diagnostics.sessionReelsCount}",
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.inkSecondary
             )
-            Spacer(modifier = Modifier.height(14.dp))
 
-            Button(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.simulatePlusFiveReels()
-                    Toast.makeText(context, "+5 simulated reels recorded", Toast.LENGTH_SHORT).show()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.cobalt,
-                    contentColor = colors.card
-                )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Simulate +5 Reels (Debug Test)")
+                OutlinedButton(
+                    onClick = {
+                        if (!viewModel.testFloatingPill()) {
+                            onOpenPermissions()
+                        } else {
+                            Toast.makeText(context, "Floating pill active for 10s", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Test Pill (10s)")
+                }
+                Button(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.simulatePlusFiveReels()
+                        Toast.makeText(context, "+5 simulated reels recorded", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.cobalt,
+                        contentColor = colors.card
+                    )
+                ) {
+                    Text("Simulate +5")
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -453,7 +549,52 @@ fun SettingsScreen(
                         .height(48.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Reset Count")
+                    Text("Reset Today")
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = colors.border)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.exportCsvReport { csv ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "MindPulse Usage Report")
+                                putExtra(Intent.EXTRA_TEXT, csv)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Export CSV Report"))
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export CSV")
+                }
+                OutlinedButton(
+                    onClick = { showClearDataDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.fried.copy(alpha = 0.45f))
+                ) {
+                    Icon(
+                        Icons.Rounded.DeleteForever,
+                        contentDescription = null,
+                        tint = colors.fried,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Clear Data", color = colors.fried)
                 }
             }
         }
@@ -463,6 +604,36 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
             modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+    }
+
+    if (showClearDataDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDataDialog = false },
+            title = { Text("Clear All History?") },
+            text = {
+                Text("This permanently deletes all scroll logs, hourly timestamps, focus session records, and friend battles from this device.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearAllHistory()
+                        showClearDataDialog = false
+                        Toast.makeText(context, "All local history cleared", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.fried,
+                        contentColor = colors.card
+                    )
+                ) {
+                    Text("Clear Everything")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDataDialog = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }
@@ -483,11 +654,17 @@ private fun AvatarPickChip(
         color = if (selected) colors.cobaltSoft else colors.subtleSurface,
         border = BorderStroke(1.dp, if (selected) colors.cobalt else colors.border)
     ) {
-        Box(
+        Column(
             modifier = Modifier.padding(vertical = 8.dp),
-            contentAlignment = Alignment.Center
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AvatarBadge(avatarId = avatar, size = 36.dp, selected = selected)
+            AvatarBadge(avatarId = avatar, size = 38.dp, selected = selected, animated = true)
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = avatar.displayName,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) colors.cobalt else colors.inkSecondary
+            )
         }
     }
 }

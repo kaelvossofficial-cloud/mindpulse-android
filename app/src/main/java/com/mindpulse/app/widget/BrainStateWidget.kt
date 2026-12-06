@@ -2,6 +2,7 @@ package com.mindpulse.app.widget
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,7 @@ class BrainStateWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateLoader.load(context)
         val mascotBitmap = NeuroCoreBitmapRenderer.render(snapshot.neuroState, sizePx = 156)
+        val avatarBitmap = AvatarBitmapRenderer.render(snapshot.userAvatarId, sizePx = 72)
 
         val openDashboardIntent = Intent(context, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_START_TAB, "dashboard")
@@ -66,6 +68,7 @@ class BrainStateWidget : GlanceAppWidget() {
             BrainStateWidgetContent(
                 snapshot = snapshot,
                 mascotBitmap = mascotBitmap,
+                avatarBitmap = avatarBitmap,
                 openDashboardIntent = openDashboardIntent
             )
         }
@@ -75,18 +78,20 @@ class BrainStateWidget : GlanceAppWidget() {
 @Composable
 private fun BrainStateWidgetContent(
     snapshot: WidgetStateSnapshot,
-    mascotBitmap: android.graphics.Bitmap,
+    mascotBitmap: Bitmap,
+    avatarBitmap: Bitmap,
     openDashboardIntent: Intent
 ) {
     val accent = stateAccentColor(snapshot.neuroState)
     val inkPrimary = Color(0xFF111827)
     val inkMuted = Color(0xFF6B7280)
+    val filledSegments = (snapshot.progressFraction * 8).toInt().coerceIn(0, 8)
 
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(Color(0xFFF8F9FA))
-            .cornerRadius(22.dp)
+            .background(Color(0xFFFFFFFF))
+            .cornerRadius(24.dp)
             .clickable(actionStartActivity(openDashboardIntent))
             .padding(12.dp)
     ) {
@@ -94,6 +99,7 @@ private fun BrainStateWidgetContent(
             modifier = GlanceModifier.fillMaxSize(),
             verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
+            // Top bar: Streak + Score + Refresh
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -102,13 +108,29 @@ private fun BrainStateWidgetContent(
                     modifier = GlanceModifier
                         .background(Color(0xFFFFFBEB))
                         .cornerRadius(12.dp)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "\uD83D\uDD25 ${snapshot.streakDays}d",
                         style = TextStyle(
                             color = ColorProvider(Color(0xFFB45309)),
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(4.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .background(Color(0xFFEFF6FF))
+                        .cornerRadius(12.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "${snapshot.focusScore}pt",
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFF2563EB)),
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -116,7 +138,7 @@ private fun BrainStateWidgetContent(
                 Spacer(modifier = GlanceModifier.defaultWeight())
                 Box(
                     modifier = GlanceModifier
-                        .background(Color(0xFFFFFFFF))
+                        .background(Color(0xFFF1F5F9))
                         .cornerRadius(12.dp)
                         .clickable(actionRunCallback<RefreshWidgetsAction>())
                         .padding(horizontal = 7.dp, vertical = 3.dp)
@@ -134,6 +156,7 @@ private fun BrainStateWidgetContent(
 
             Spacer(modifier = GlanceModifier.height(6.dp))
 
+            // Center: Upgraded NeuroCore + Tabular Count
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -157,7 +180,7 @@ private fun BrainStateWidgetContent(
                         text = snapshot.neuroState.badgeLabel.uppercase(),
                         style = TextStyle(
                             color = ColorProvider(accent),
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -166,14 +189,45 @@ private fun BrainStateWidgetContent(
 
             Spacer(modifier = GlanceModifier.height(6.dp))
 
-            Text(
-                text = "MINDPULSE • REELS TODAY",
-                style = TextStyle(
-                    color = ColorProvider(inkMuted),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
+            // Cute companion avatar + watch time
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    provider = ImageProvider(avatarBitmap),
+                    contentDescription = snapshot.userAvatarId.displayName,
+                    modifier = GlanceModifier.size(18.dp)
                 )
-            )
+                Spacer(modifier = GlanceModifier.width(5.dp))
+                Text(
+                    text = "${snapshot.userName} • ${snapshot.watchTimeFormatted}",
+                    style = TextStyle(
+                        color = ColorProvider(inkMuted),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.height(6.dp))
+
+            // 8-segment live progress strip
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0 until 8) {
+                    Box(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .height(5.dp)
+                            .cornerRadius(3.dp)
+                            .background(if (i < filledSegments) accent else Color(0xFFE5E7EB))
+                    ) {}
+                    if (i < 7) Spacer(modifier = GlanceModifier.width(2.dp))
+                }
+            }
         }
     }
 }

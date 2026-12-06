@@ -23,20 +23,26 @@ enum class SupportedPlatform(
         accentColor = InstagramAccent,
         positiveTokens = setOf(
             "clips_viewer",
-            "clips_video_container",
+            "clips_video",
             "clips_ufi",
-            "reel_viewer",
-            "reels_tray",
             "clips_media",
             "clips_swipe",
+            "clips_author",
+            "clips_caption",
+            "clips_audio",
+            "clips_overlay",
+            "clips_like",
+            "clips_tab",
+            "reel_viewer",
+            "reels_tray",
             "reels"
         ),
         excludedTokens = setOf(
             "direct_inbox",
             "direct_thread",
             "row_thread_composer",
+            "direct_message_composer",
             "search_edit_text",
-            "profile_tab",
             "story_viewer",
             "comment_composer"
         )
@@ -51,18 +57,22 @@ enum class SupportedPlatform(
             "reel_watch",
             "reel_recycler",
             "reel_player_page_container",
-            "shorts_player",
             "reel_player_overlay",
+            "reel_progress_bar",
+            "reel_dyn_like",
+            "reel_dyn_comment",
+            "reel_dyn_share",
+            "reel_channel_bar",
+            "reel_item_container",
+            "shorts_player",
             "shorts_pivot",
+            "shorts_video",
             "shorts"
         ),
         excludedTokens = setOf(
             "search_edit_text",
             "watch_while_time_bar",
-            "comments_entry_point",
-            "library_tab",
-            "chat_message",
-            "subscriptions_tab"
+            "live_chat_text_message"
         )
     ),
     FACEBOOK(
@@ -76,13 +86,14 @@ enum class SupportedPlatform(
             "fb_shorts",
             "reels_feed",
             "video_home_reels",
-            "short_form_video"
+            "short_form_video",
+            "reels_player",
+            "reels_ufi",
+            "reels_overlay"
         ),
         excludedTokens = setOf(
-            "messenger",
-            "composer",
+            "messenger_inbox",
             "search_box",
-            "notifications_tab",
             "comment_input"
         )
     ),
@@ -97,13 +108,13 @@ enum class SupportedPlatform(
             "opera_page_view",
             "discover_feed_spotlight",
             "spotlight_player",
-            "spotlight_feed"
+            "spotlight_feed",
+            "spotlight_action_bar"
         ),
         excludedTokens = setOf(
-            "chat_input",
-            "friends_feed",
+            "chat_input_text_field",
             "snap_map",
-            "camera_preview",
+            "camera_capture_button",
             "search_bar"
         )
     );

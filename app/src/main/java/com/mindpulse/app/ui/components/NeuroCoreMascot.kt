@@ -4,38 +4,80 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.ui.theme.MindPulseTheme
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 @Composable
 fun NeuroCoreMascot(
     state: NeuroState,
     modifier: Modifier = Modifier,
-    size: Dp = 136.dp
+    size: Dp = 136.dp,
+    interactive: Boolean = true
 ) {
     val colors = MindPulseTheme.colors
+    val haptics = LocalHapticFeedback.current
     val infiniteTransition = rememberInfiniteTransition(label = "neuroCoreAnim")
+
+    var poked by remember { mutableStateOf(false) }
+    LaunchedEffect(poked) {
+        if (poked) {
+            delay(260L)
+            poked = false
+        }
+    }
+
+    val pokeScale by animateFloatAsState(
+        targetValue = if (poked) 1.11f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "pokeScale"
+    )
+    val pokeTilt by animateFloatAsState(
+        targetValue = if (poked) -7f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "pokeTilt"
+    )
 
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -64,6 +106,23 @@ fun NeuroCoreMascot(
         label = "drift"
     )
 
+    val blinkOpenness by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 3800
+                1f at 0
+                1f at 3350
+                0.1f at 3450
+                1f at 3580
+                1f at 3800
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "blink"
+    )
+
     val smokeCycle by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -87,17 +146,33 @@ fun NeuroCoreMascot(
     )
     val inkColor = colors.inkPrimary
 
-    Canvas(modifier = modifier.size(size)) {
+    val mascotModifier = modifier
+        .size(size)
+        .graphicsLayer {
+            scaleX = pokeScale
+            scaleY = pokeScale
+            rotationZ = pokeTilt
+        }
+        .let { base ->
+            if (interactive) {
+                base.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    poked = true
+                }
+            } else base
+        }
+
+    Canvas(modifier = mascotModifier) {
         val w = this.size.width
         val h = this.size.height
         val cx = w / 2f
         val cy = h / 2f
         val baseRadius = this.size.minDimension * 0.30f
 
-        val jitterX = when (state) {
-            NeuroState.CRACKING -> drift * (w * 0.015f)
-            else -> 0f
-        }
+        val jitterX = if (state == NeuroState.CRACKING) drift * (w * 0.015f) else 0f
         val tiltDegrees = when (state) {
             NeuroState.STRAINED -> drift * 4f
             NeuroState.CRACKING -> drift * 2.5f
@@ -110,41 +185,47 @@ fun NeuroCoreMascot(
             NeuroState.FRIED -> 0.96f
         }
 
-        // Soft aura behind prism orb
+        // Soft aura behind orb
         drawCircle(
             color = softGlowColor,
-            radius = baseRadius * (1.36f + pulse * 0.12f),
+            radius = baseRadius * (1.38f + pulse * 0.12f),
             center = Offset(cx, cy)
         )
 
         // Outer concentric neural energy ring
         drawCircle(
-            color = coreColor.copy(alpha = if (state == NeuroState.FRIED) 0.35f else 0.72f),
+            color = coreColor.copy(alpha = if (state == NeuroState.FRIED) 0.38f else 0.72f),
             radius = baseRadius * 1.28f * breathScale,
             center = Offset(cx, cy),
             style = Stroke(width = w * 0.022f)
         )
 
-        // Three orbital neural nodes
+        // Orbital neural nodes
         val nodeOrbitR = baseRadius * 1.28f * breathScale
         for (idx in 0 until 3) {
-            val angleDeg = idx * 120f - 90f + (if (state == NeuroState.FRESH) pulse * 14f else drift * 8f)
+            val angleDeg = idx * 120f - 90f + (if (state == NeuroState.FRESH) pulse * 18f else drift * 8f)
             val rad = Math.toRadians(angleDeg.toDouble())
             val nx = cx + (nodeOrbitR * cos(rad)).toFloat()
             val ny = cy + (nodeOrbitR * sin(rad)).toFloat()
             drawCircle(
                 color = coreColor,
-                radius = w * 0.026f,
+                radius = w * 0.028f,
                 center = Offset(nx, ny)
             )
         }
 
-        // Static sparks for Strained
+        // Animated sweat drop + static sparks for Strained
         if (state == NeuroState.STRAINED) {
+            val dropY = cy - baseRadius * 0.5f + smokeCycle * baseRadius * 0.45f
+            val dropAlpha = (1f - smokeCycle).coerceIn(0.2f, 0.9f)
+            drawOval(
+                color = Color(0xFF38BDF8).copy(alpha = dropAlpha),
+                topLeft = Offset(cx + baseRadius * 0.85f, dropY),
+                size = Size(w * 0.045f, w * 0.065f)
+            )
             val sparkOffsets = listOf(
-                Offset(cx - baseRadius * 1.32f, cy - baseRadius * 0.6f),
-                Offset(cx + baseRadius * 1.34f, cy - baseRadius * 0.4f),
-                Offset(cx + baseRadius * 1.15f, cy + baseRadius * 0.85f)
+                Offset(cx - baseRadius * 1.32f, cy - baseRadius * 0.55f),
+                Offset(cx + baseRadius * 1.34f, cy - baseRadius * 0.35f)
             )
             sparkOffsets.forEachIndexed { idx, pos ->
                 val alpha = if (idx % 2 == 0) 0.4f + pulse * 0.5f else 0.9f - pulse * 0.5f
@@ -199,6 +280,7 @@ fun NeuroCoreMascot(
             val coreCenter = Offset(cx + jitterX, cy)
             val r = baseRadius * breathScale
 
+            // Soft layered rounded hexagon crystal body
             val hexPath = Path()
             for (i in 0 until 6) {
                 val a = Math.toRadians((i * 60 - 90).toDouble())
@@ -207,9 +289,24 @@ fun NeuroCoreMascot(
                 if (i == 0) hexPath.moveTo(px, py) else hexPath.lineTo(px, py)
             }
             hexPath.close()
-            drawPath(path = hexPath, color = coreColor)
+            drawPath(
+                path = hexPath,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        coreColor.copy(alpha = 0.85f),
+                        coreColor
+                    ),
+                    center = Offset(coreCenter.x - r * 0.25f, coreCenter.y - r * 0.3f),
+                    radius = r * 1.4f
+                )
+            )
+            drawPath(
+                path = hexPath,
+                color = Color.White.copy(alpha = 0.25f),
+                style = Stroke(width = w * 0.012f, join = StrokeJoin.Round)
+            )
 
-            // Top faceted highlight plane
+            // Glossy top crystal facet
             val topFacet = Path().apply {
                 moveTo(coreCenter.x, coreCenter.y - r)
                 lineTo(coreCenter.x + r * 0.866f, coreCenter.y - r * 0.5f)
@@ -217,7 +314,7 @@ fun NeuroCoreMascot(
                 lineTo(coreCenter.x - r * 0.866f, coreCenter.y - r * 0.5f)
                 close()
             }
-            drawPath(path = topFacet, color = Color.White.copy(alpha = 0.18f))
+            drawPath(path = topFacet, color = Color.White.copy(alpha = 0.20f))
 
             // Hairline fractures for CRACKING & FRIED
             if (state == NeuroState.CRACKING || state == NeuroState.FRIED) {
@@ -231,7 +328,7 @@ fun NeuroCoreMascot(
                     lineTo(coreCenter.x - r * 0.12f, coreCenter.y - r * 0.36f)
                     lineTo(coreCenter.x - r * 0.28f, coreCenter.y - r * 0.14f)
                 }
-                drawPath(crackLeft, color = inkColor.copy(alpha = 0.78f), style = crackStroke)
+                drawPath(crackLeft, color = inkColor.copy(alpha = 0.8f), style = crackStroke)
 
                 if (state == NeuroState.FRIED) {
                     val crackRight = Path().apply {
@@ -243,38 +340,59 @@ fun NeuroCoreMascot(
                 }
             }
 
-            // Expressive eyes & mouth
+            // Expressive eyes, cheeks & mouth
             val eyeY = coreCenter.y - r * 0.04f
             val eyeDx = r * 0.34f
-            val eyeR = r * 0.12f
+            val eyeR = r * 0.13f
             val faceStroke = Stroke(width = w * 0.022f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
             when (state) {
                 NeuroState.FRESH -> {
-                    drawCircle(color = inkColor, radius = eyeR, center = Offset(coreCenter.x - eyeDx, eyeY))
-                    drawCircle(color = inkColor, radius = eyeR, center = Offset(coreCenter.x + eyeDx, eyeY))
-                    drawCircle(
-                        color = Color.White,
-                        radius = eyeR * 0.35f,
-                        center = Offset(coreCenter.x - eyeDx - eyeR * 0.3f, eyeY - eyeR * 0.3f)
+                    // Cute rosy cheeks
+                    drawOval(
+                        color = Color(0xFFFDA4AF).copy(alpha = 0.65f),
+                        topLeft = Offset(coreCenter.x - eyeDx - eyeR * 1.4f, eyeY + eyeR * 1.15f),
+                        size = Size(eyeR * 2.1f, eyeR * 1.15f)
                     )
-                    drawCircle(
-                        color = Color.White,
-                        radius = eyeR * 0.35f,
-                        center = Offset(coreCenter.x + eyeDx - eyeR * 0.3f, eyeY - eyeR * 0.3f)
+                    drawOval(
+                        color = Color(0xFFFDA4AF).copy(alpha = 0.65f),
+                        topLeft = Offset(coreCenter.x + eyeDx - eyeR * 0.7f, eyeY + eyeR * 1.15f),
+                        size = Size(eyeR * 2.1f, eyeR * 1.15f)
                     )
+                    val eyeH = (eyeR * 2f) * blinkOpenness
+                    drawOval(
+                        color = inkColor,
+                        topLeft = Offset(coreCenter.x - eyeDx - eyeR, eyeY - eyeH * 0.5f),
+                        size = Size(eyeR * 2f, eyeH.coerceAtLeast(r * 0.05f))
+                    )
+                    drawOval(
+                        color = inkColor,
+                        topLeft = Offset(coreCenter.x + eyeDx - eyeR, eyeY - eyeH * 0.5f),
+                        size = Size(eyeR * 2f, eyeH.coerceAtLeast(r * 0.05f))
+                    )
+                    if (blinkOpenness > 0.55f) {
+                        drawCircle(
+                            color = Color.White,
+                            radius = eyeR * 0.36f,
+                            center = Offset(coreCenter.x - eyeDx - eyeR * 0.25f, eyeY - eyeR * 0.25f)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = eyeR * 0.36f,
+                            center = Offset(coreCenter.x + eyeDx - eyeR * 0.25f, eyeY - eyeR * 0.25f)
+                        )
+                    }
                     drawArc(
                         color = inkColor,
                         startAngle = 15f,
                         sweepAngle = 150f,
                         useCenter = false,
-                        topLeft = Offset(coreCenter.x - r * 0.26f, coreCenter.y + r * 0.04f),
-                        size = Size(r * 0.52f, r * 0.34f),
+                        topLeft = Offset(coreCenter.x - r * 0.25f, coreCenter.y + r * 0.05f),
+                        size = Size(r * 0.50f, r * 0.32f),
                         style = faceStroke
                     )
                 }
                 NeuroState.STRAINED -> {
-                    // Half-lidded tired eyes
                     drawLine(
                         color = inkColor,
                         start = Offset(coreCenter.x - eyeDx - eyeR, eyeY),
@@ -316,7 +434,6 @@ fun NeuroCoreMascot(
                     )
                 }
                 NeuroState.CRACKING -> {
-                    // Dizzy mismatched ring + dot eyes & wavy mouth
                     drawCircle(
                         color = inkColor,
                         radius = eyeR * 1.2f,
@@ -351,7 +468,6 @@ fun NeuroCoreMascot(
                     drawPath(wavy, color = inkColor, style = faceStroke)
                 }
                 NeuroState.FRIED -> {
-                    // X-eyes + frown
                     val xHalf = eyeR * 0.95f
                     listOf(-eyeDx, eyeDx).forEach { dx ->
                         drawLine(

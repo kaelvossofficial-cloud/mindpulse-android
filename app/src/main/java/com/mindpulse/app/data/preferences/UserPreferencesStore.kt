@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mindpulse.app.domain.model.AvatarId
+import com.mindpulse.app.domain.model.DetectionSensitivity
 import com.mindpulse.app.domain.model.SupportedPlatform
 import com.mindpulse.app.domain.model.ThemePreference
 import com.mindpulse.app.domain.model.UserPreferences
@@ -39,6 +40,10 @@ class UserPreferencesStore @Inject constructor(
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val FREEZE_UNTIL_MS = longPreferencesKey("freeze_until_ms")
         val TEMPORARY_BYPASS_UNTIL_MS = longPreferencesKey("temporary_bypass_until_ms")
+        val ACTIVE_FOCUS_UNTIL_MS = longPreferencesKey("active_focus_until_ms")
+        val ACTIVE_FOCUS_DURATION_MINS = intPreferencesKey("active_focus_duration_mins")
+        val DETECTION_SENSITIVITY = stringPreferencesKey("detection_sensitivity")
+        val COUNT_FIRST_REEL_ON_OPEN = booleanPreferencesKey("count_first_reel_on_open")
         val INVITE_CODE = stringPreferencesKey("invite_code")
 
         val TRACK_INSTAGRAM = booleanPreferencesKey("track_instagram")
@@ -133,6 +138,25 @@ class UserPreferencesStore @Inject constructor(
         }
     }
 
+    suspend fun setActiveFocusSession(untilMs: Long, durationMinutes: Int) {
+        context.mindPulseDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_FOCUS_UNTIL_MS] = untilMs
+            prefs[Keys.ACTIVE_FOCUS_DURATION_MINS] = durationMinutes
+        }
+    }
+
+    suspend fun setDetectionSensitivity(sensitivity: DetectionSensitivity) {
+        context.mindPulseDataStore.edit { prefs ->
+            prefs[Keys.DETECTION_SENSITIVITY] = sensitivity.name
+        }
+    }
+
+    suspend fun setCountFirstReelOnOpen(enabled: Boolean) {
+        context.mindPulseDataStore.edit { prefs ->
+            prefs[Keys.COUNT_FIRST_REEL_ON_OPEN] = enabled
+        }
+    }
+
     suspend fun setPlatformTracking(platform: SupportedPlatform, enabled: Boolean) {
         context.mindPulseDataStore.edit { prefs ->
             val key = when (platform) {
@@ -169,6 +193,10 @@ class UserPreferencesStore @Inject constructor(
         themePreference = ThemePreference.fromName(prefs[Keys.THEME_PREFERENCE]),
         freezeUntilMs = prefs[Keys.FREEZE_UNTIL_MS] ?: 0L,
         temporaryBypassUntilMs = prefs[Keys.TEMPORARY_BYPASS_UNTIL_MS] ?: 0L,
+        activeFocusUntilMs = prefs[Keys.ACTIVE_FOCUS_UNTIL_MS] ?: 0L,
+        activeFocusDurationMinutes = prefs[Keys.ACTIVE_FOCUS_DURATION_MINS] ?: 0,
+        detectionSensitivity = DetectionSensitivity.fromName(prefs[Keys.DETECTION_SENSITIVITY]),
+        countFirstReelOnOpen = prefs[Keys.COUNT_FIRST_REEL_ON_OPEN] ?: true,
         inviteCode = prefs[Keys.INVITE_CODE] ?: "MIND-8492",
         trackInstagram = prefs[Keys.TRACK_INSTAGRAM] ?: true,
         blockInstagram = prefs[Keys.BLOCK_INSTAGRAM] ?: true,

@@ -2,8 +2,11 @@ package com.mindpulse.app.data.repository
 
 import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.domain.model.DailySummary
+import com.mindpulse.app.domain.model.DetectionSensitivity
 import com.mindpulse.app.domain.model.DetoxWindow
+import com.mindpulse.app.domain.model.FocusSession
 import com.mindpulse.app.domain.model.FriendRival
+import com.mindpulse.app.domain.model.ScrollEvent
 import com.mindpulse.app.domain.model.SupportedPlatform
 import com.mindpulse.app.domain.model.ThemePreference
 import com.mindpulse.app.domain.model.UserPreferences
@@ -13,11 +16,20 @@ interface MindPulseRepository {
     val userPreferences: Flow<UserPreferences>
     val todaySummary: Flow<DailySummary>
     val recentSevenDays: Flow<List<DailySummary>>
+    val recentTwentyEightDays: Flow<List<DailySummary>>
+    val allTimeSummaries: Flow<List<DailySummary>>
+
+    val todayEvents: Flow<List<ScrollEvent>>
+    val recentSevenDayEvents: Flow<List<ScrollEvent>>
+    val recentTwentyEightDayEvents: Flow<List<ScrollEvent>>
+    val allTimeEvents: Flow<List<ScrollEvent>>
+
     val streakDays: Flow<Int>
     val peakDoomscrollHour: Flow<String>
     val friends: Flow<List<FriendRival>>
     val primaryRival: Flow<FriendRival?>
     val detoxWindows: Flow<List<DetoxWindow>>
+    val completedFocusSessions: Flow<List<FocusSession>>
 
     suspend fun initialize()
     suspend fun completeOnboarding(displayName: String, avatarId: AvatarId, dailyLimit: Int)
@@ -28,15 +40,21 @@ interface MindPulseRepository {
     suspend fun setSpeedBumpInterval(interval: Int)
     suspend fun setFloatingPillEnabled(enabled: Boolean)
     suspend fun setThemePreference(theme: ThemePreference)
+    suspend fun setDetectionSensitivity(sensitivity: DetectionSensitivity)
+    suspend fun setCountFirstReelOnOpen(enabled: Boolean)
     suspend fun setPlatformTracking(platform: SupportedPlatform, enabled: Boolean)
     suspend fun setPlatformBlocking(platform: SupportedPlatform, enabled: Boolean)
 
     suspend fun recordReelScroll(platform: SupportedPlatform, count: Int = 1)
     suspend fun simulateDebugReels(count: Int = 5)
     suspend fun resetTodayCount()
+    suspend fun clearAllHistory()
+    suspend fun exportCsvReport(): String
 
     suspend fun startInstantFreeze(durationMinutes: Int = 30)
     suspend fun cancelInstantFreeze()
+    suspend fun startFocusSession(durationMinutes: Int)
+    suspend fun completeOrCancelFocusSession(completed: Boolean)
     suspend fun grantTemporaryBypass(durationMinutes: Int = 5)
 
     suspend fun toggleDetoxWindow(id: String, enabled: Boolean)
@@ -46,4 +64,5 @@ interface MindPulseRepository {
     suspend fun addLocalFriend(displayName: String, avatarId: AvatarId, initialCount: Int, streakDays: Int)
     suspend fun selectPrimaryRival(friendId: String)
     suspend fun simulateRivalScrolls(friendId: String, delta: Int = 3)
+    suspend fun deleteFriend(friendId: String)
 }

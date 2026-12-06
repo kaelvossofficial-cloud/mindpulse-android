@@ -40,7 +40,6 @@ object NeuroCoreBitmapRenderer {
             )
         }
 
-        // Subtle outer energy ring
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = sizePx * 0.045f
@@ -48,7 +47,6 @@ object NeuroCoreBitmapRenderer {
         }
         canvas.drawCircle(cx, cy, radius * 1.24f, ringPaint)
 
-        // Neural node dots around perimeter
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = coreColor
@@ -59,7 +57,6 @@ object NeuroCoreBitmapRenderer {
         canvas.drawCircle(cx + orbitR * 0.866f, cy + orbitR * 0.5f, dotRadius, dotPaint)
         canvas.drawCircle(cx - orbitR * 0.866f, cy + orbitR * 0.5f, dotRadius, dotPaint)
 
-        // Geometric Hexagonal Neural Core body
         val bodyPath = Path()
         for (i in 0 until 6) {
             val angle = Math.toRadians((i * 60 - 90).toDouble())
@@ -75,7 +72,6 @@ object NeuroCoreBitmapRenderer {
         }
         canvas.drawPath(bodyPath, bodyPaint)
 
-        // Top faceted plane highlight
         val facetPath = Path().apply {
             moveTo(cx, cy - radius)
             lineTo(cx + radius * 0.866f, cy - radius * 0.5f)
@@ -89,7 +85,6 @@ object NeuroCoreBitmapRenderer {
         }
         canvas.drawPath(facetPath, facetPaint)
 
-        // Fractures for CRACKING & FRIED states
         if (state == NeuroState.CRACKING || state == NeuroState.FRIED) {
             val crackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
@@ -114,10 +109,17 @@ object NeuroCoreBitmapRenderer {
             }
         }
 
-        // Expressive eyes + mouth
         val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color.parseColor("#111827")
+        }
+        val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+        val blushPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#99FDA4AF")
         }
         val inkStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -128,12 +130,22 @@ object NeuroCoreBitmapRenderer {
 
         val eyeY = cy - radius * 0.05f
         val eyeOffsetX = radius * 0.34f
-        val eyeR = radius * 0.12f
+        val eyeR = radius * 0.13f
 
         when (state) {
             NeuroState.FRESH -> {
+                canvas.drawOval(
+                    RectF(cx - eyeOffsetX - eyeR * 1.4f, eyeY + eyeR * 1.1f, cx - eyeOffsetX + eyeR * 0.7f, eyeY + eyeR * 2.1f),
+                    blushPaint
+                )
+                canvas.drawOval(
+                    RectF(cx + eyeOffsetX - eyeR * 0.7f, eyeY + eyeR * 1.1f, cx + eyeOffsetX + eyeR * 1.4f, eyeY + eyeR * 2.1f),
+                    blushPaint
+                )
                 canvas.drawCircle(cx - eyeOffsetX, eyeY, eyeR, inkPaint)
                 canvas.drawCircle(cx + eyeOffsetX, eyeY, eyeR, inkPaint)
+                canvas.drawCircle(cx - eyeOffsetX - eyeR * 0.28f, eyeY - eyeR * 0.28f, eyeR * 0.34f, whitePaint)
+                canvas.drawCircle(cx + eyeOffsetX - eyeR * 0.28f, eyeY - eyeR * 0.28f, eyeR * 0.34f, whitePaint)
                 val smileRect = RectF(cx - radius * 0.26f, cy + radius * 0.05f, cx + radius * 0.26f, cy + radius * 0.40f)
                 canvas.drawArc(smileRect, 15f, 150f, false, inkStroke)
             }

@@ -12,6 +12,10 @@ enum class BlockReason(
         headline = "Focus Freeze Active",
         subtitle = "Reels and Shorts are locked during your freeze window."
     ),
+    FOCUS_SESSION(
+        headline = "Deep Focus Timer Active",
+        subtitle = "Short-form feeds stay locked until your focus session ends."
+    ),
     DETOX_WINDOW(
         headline = "Scheduled Detox Window",
         subtitle = "Short-form feeds pause automatically during this schedule."

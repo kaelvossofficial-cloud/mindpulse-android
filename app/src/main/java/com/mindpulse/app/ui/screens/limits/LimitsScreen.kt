@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindpulse.app.domain.model.DetectionSensitivity
 import com.mindpulse.app.domain.model.DetoxWindow
 import com.mindpulse.app.domain.model.SupportedPlatform
 import com.mindpulse.app.ui.components.MindPulseCard
@@ -215,6 +216,70 @@ fun LimitsScreen(
                         )
                     )
                 }
+            }
+        }
+
+        // Scroll Detection Precision Card
+        MindPulseCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "SCROLL DETECTION PRECISION",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = prefs.detectionSensitivity.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DetectionSensitivity.entries.forEach { sensitivity ->
+                    val selected = prefs.detectionSensitivity == sensitivity
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setDetectionSensitivity(sensitivity)
+                        },
+                        label = { Text(sensitivity.label) },
+                        modifier = Modifier.height(48.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colors.cobaltSoft,
+                            selectedLabelColor = colors.cobalt
+                        )
+                    )
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = colors.border)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Count First Reel on Open",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.inkPrimary
+                    )
+                    Text(
+                        text = "Counts clip #1 immediately when entering Reels or Shorts after 15s away.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = prefs.countFirstReelOnOpen,
+                    onCheckedChange = viewModel::setCountFirstReelOnOpen
+                )
             }
         }
 

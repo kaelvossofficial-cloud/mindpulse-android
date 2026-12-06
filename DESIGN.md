@@ -1,6 +1,6 @@
 # MindPulse Design System (`DESIGN.md`)
 
-> **Design Note:** Stitch MCP was not connected in this execution environment, so all Neo-Swiss Digital Wellbeing design tokens, typography metrics, state transitions, custom Canvas mascot specs, and component guidelines were authored directly to match the Step 1 specification cleanly in code (`ui/theme/*`, `ui/components/*`, and `widget/*`).
+> **Design Note:** Stitch MCP was not connected in this execution environment, so all Neo-Swiss Digital Wellbeing design tokens, typography metrics, state transitions, animated character avatars, and component guidelines were authored directly to match the Step 1 specification cleanly in code (`ui/theme/*`, `ui/components/*`, and `widget/*`).
 
 ---
 
@@ -8,6 +8,7 @@
 Inspired by **Apple Health**, **Teenage Engineering**, and **Opal**:
 - Crisp architectural layout with generous breathing room (`20dp` horizontal screen padding, `16dp` vertical card rhythm).
 - High-contrast typography paired with restrained hairline `1dp` borders (`#E5E7EB`) instead of heavy shadows.
+- Smooth `Crossfade` bottom-tab switching (`200ms`), horizontal slide + fade `NavHost` route transitions, animated hero counters (`animateIntAsState`), and `0.97f` tactile press spring physics.
 - **Strict Exclusions:** Zero purple/pink neon gradients, zero generic dark-mode sci-fi glow clutter, zero cramped multi-column micro-text cards, zero external avatar image URLs.
 
 ---
@@ -36,7 +37,7 @@ Inspired by **Apple Health**, **Teenage Engineering**, and **Opal**:
 | `InkPrimaryDark` | `#F8FAFC` | Crisp white primary text |
 | `InkSecondaryDark` | `#94A3B8` | Slate secondary text |
 
-### NeuroCore State Semantics
+### NeuroCore 4-State Semantic Tokens
 | State | Progress Range | Primary Hex | Soft Container Hex | Label |
 |---|---|---|---|---|
 | **Fresh / Sharp** | `0% – 39%` | `#10B981` | `#ECFDF5` | `"Brain Sharp"` |
@@ -46,34 +47,23 @@ Inspired by **Apple Health**, **Teenage Engineering**, and **Opal**:
 
 ---
 
-## 3. Shape, Spacing & Tactile Physics
-- **Screen Padding:** `20.dp` horizontal (`WindowInsets.safeDrawing` aware).
-- **Card Spacing:** `16.dp` vertical gap between cards, `12.dp` horizontal gap in strips.
-- **Squircle Cards:** `RoundedCornerShape(20.dp)` with `BorderStroke(1.dp, colors.border)`.
-- **Pills & Chips:** `RoundedCornerShape(50)` (`CircleShape`).
-- **Minimum Touch Target:** `48.dp` height/width on all buttons, switches, chips, and icon actions.
-- **Tactile Press Physics:** Interactive cards and primary buttons animate `animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f))` paired with `LocalHapticFeedback`.
-- **Tabular Numerals:** All counters, percentages, streaks, and timers use `fontFeatureSettings = "tnum"` so digits never jitter while incrementing live.
+## 3. Custom Mascot (`NeuroCoreMascot`) & 8 Cute Animated Avatars (`AvatarBadge`)
 
----
-
-## 4. Custom Vector Mascot: **NeuroCore**
+### **NeuroCore**
 Rendered natively in Jetpack Compose `Canvas` (`NeuroCoreMascot.kt`) and mirrored for Home Screen Widgets (`NeuroCoreBitmapRenderer.kt`):
-- Layered geometric neural-prism / stylized orb surrounded by a rhythmic concentric energy ring and neural node dots.
-- **Fresh (0–39%):** Smooth breathing aura pulse (`1.0f -> 1.07f`), bright emerald core `#10B981`, alert round eyes with cheerful specular glints, subtle upward smile arc.
-- **Strained (40–74%):** Warm amber `#F59E0B`, gentle sway tilt (`±3°`), half-lidded tired eyelids, flat mouth line, 3 tiny orbiting static sparks.
-- **Cracking (75–99%):** Coral orange `#F97316`, micro jitter oscillation, visible dark hairline fracture paths radiating across the prism shell, spiraling/mismatched dizzy eyes, wavy mouth.
-- **Fried (100%+):** Crimson `#EF4444`, deep fractured shell, `X`-shaped eyes, rising stylized smoke wisps above the crown, protective shield ring around perimeter.
+- Layered crystal hexagon neural orb with soft radial shading, glossy upper facet highlight, pulsing outer aura ring, 3 orbiting neural nodes, and **interactive tap-to-poke** spring squish + tilt + haptic tick.
+- **Fresh:** Natural periodic eye blinking, glossy pupils, rosy cheek blushes, cheerful smile.
+- **Strained:** Gentle sway tilt, half-lidded eyes, animated falling sweat drop, subtle static sparks.
+- **Cracking:** Hairline surface fractures, spinning dizzy pupil, micro-jitter, wavy mouth.
+- **Fried:** Deep fractures, `X`-eyes, rising animated steam wisps, protective shield ring.
 
----
-
-## 5. Built-In Geometric Avatars (8 Vectors)
-Rendered locally via Compose `Canvas` (`AvatarBadge.kt`) with distinct geometric emblems and Neo-Swiss palette pairs:
-1. `ORBIT` — Cobalt concentric rings & satellite dot
-2. `PRISM` — Emerald faceted triangle prism
-3. `HEX` — Amber chamfered hexagon core
-4. `WAVE` — Teal dual harmonic wave arcs
-5. `SPARK` — Indigo 4-point precision star
-6. `LOTUS` — Coral layered geometric petals
-7. `PULSE` — Crimson/Slate ECG pulse bar
-8. `MONOLITH` — Obsidian & white Swiss brutalist grid
+### **8 Cute Animated Companion Avatars (`AvatarBadge.kt` & `AvatarBitmapRenderer.kt`)**
+Each character animates with staggered periodic eye blinking, gentle idle floating bobbing, twinkling corner accent, and spring press bounce:
+1. `MOCHI` — **Mochi** (*Cloud Spirit*, Emerald `#10B981`)
+2. `PIP` — **Pip** (*Sprout Fox*, Coral Orange `#F97316`)
+3. `BOBA` — **Boba** (*Cozy Bear*, Violet `#8B5CF6`)
+4. `KIBO` — **Kibo** (*Mini Bot*, Electric Cobalt `#2563EB`)
+5. `LUMI` — **Lumi** (*Crystal Owl*, Teal `#0D9488`)
+6. `NOVA` — **Nova** (*Star Sprite*, Amber `#F59E0B`)
+7. `ZUZU` — **Zuzu** (*Playful Cat*, Rose `#E11D48`)
+8. `SORA` — **Sora** (*Zen Panda*, Obsidian `#1E293B`)

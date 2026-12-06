@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mindpulse.app.data.repository.MindPulseRepository
 import com.mindpulse.app.domain.model.AvatarId
-import com.mindpulse.app.domain.model.DailySummary
 import com.mindpulse.app.domain.model.FriendRival
 import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.domain.model.UserPreferences
@@ -41,7 +40,7 @@ data class BattlesUiState(
     val userStreakDays: Int = 1,
     val primaryRival: FriendRival? = null,
     val leaderboard: List<LeaderboardEntry> = emptyList(),
-    val midnightCountdown: String = "00:00:00"
+    val midnightCountdown: String = "00h 00m 00s"
 )
 
 @HiltViewModel
@@ -114,13 +113,17 @@ class BattlesViewModel @Inject constructor(
                 displayName = name,
                 avatarId = avatarId,
                 initialCount = initialCount,
-                streakDays = 3
+                streakDays = 1
             )
         }
     }
 
     fun simulateRivalScrolls(friendId: String) {
         viewModelScope.launch { repository.simulateRivalScrolls(friendId, delta = 3) }
+    }
+
+    fun deleteFriend(friendId: String) {
+        viewModelScope.launch { repository.deleteFriend(friendId) }
     }
 
     private fun formatMidnightCountdown(): String {

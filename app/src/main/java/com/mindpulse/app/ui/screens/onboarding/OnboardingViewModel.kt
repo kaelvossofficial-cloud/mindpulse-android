@@ -16,7 +16,7 @@ data class OnboardingUiState(
     val stepIndex: Int = 0,
     val dailyLimit: Int = 40,
     val displayName: String = "Alex",
-    val selectedAvatar: AvatarId = AvatarId.PRISM,
+    val selectedAvatar: AvatarId = AvatarId.MOCHI,
     val isSaving: Boolean = false
 )
 

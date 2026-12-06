@@ -3,6 +3,7 @@ package com.mindpulse.app.ui.screens.limits
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mindpulse.app.data.repository.MindPulseRepository
+import com.mindpulse.app.domain.model.DetectionSensitivity
 import com.mindpulse.app.domain.model.DetoxWindow
 import com.mindpulse.app.domain.model.SupportedPlatform
 import com.mindpulse.app.domain.model.UserPreferences
@@ -52,6 +53,14 @@ class LimitsViewModel @Inject constructor(
 
     fun setSpeedBumpInterval(interval: Int) {
         viewModelScope.launch { repository.setSpeedBumpInterval(interval) }
+    }
+
+    fun setDetectionSensitivity(sensitivity: DetectionSensitivity) {
+        viewModelScope.launch { repository.setDetectionSensitivity(sensitivity) }
+    }
+
+    fun setCountFirstReelOnOpen(enabled: Boolean) {
+        viewModelScope.launch { repository.setCountFirstReelOnOpen(enabled) }
     }
 
     fun setPlatformTracking(platform: SupportedPlatform, enabled: Boolean) {

@@ -4,16 +4,24 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mindpulse.app.data.repository.MindPulseRepository
+import com.mindpulse.app.domain.engine.MetricsCalculator
 import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.domain.model.BlockReason
 import com.mindpulse.app.domain.model.DailySummary
+import com.mindpulse.app.domain.model.FocusSession
 import com.mindpulse.app.domain.model.FriendRival
+import com.mindpulse.app.domain.model.ScrollEvent
 import com.mindpulse.app.domain.model.ThemePreference
 import com.mindpulse.app.domain.model.UserPreferences
 import com.mindpulse.app.service.BlockOverlayActivity
+import com.mindpulse.app.service.EngineDiagnostics
+import com.mindpulse.app.service.EngineDiagnosticsBus
+import com.mindpulse.app.service.FloatingOverlayManager
+import com.mindpulse.app.service.PermissionStatusChecker
 import com.mindpulse.app.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,26 +33,76 @@ data class SettingsUiState(
     val preferences: UserPreferences = UserPreferences(),
     val todaySummary: DailySummary = DailySummary.empty("today", 40),
     val streakDays: Int = 1,
-    val primaryRival: FriendRival? = null
+    val focusScore: Int = 100,
+    val watchTimeFormatted: String = "0s",
+    val primaryRival: FriendRival? = null,
+    val diagnostics: EngineDiagnostics = EngineDiagnostics(),
+    val accessibilityGranted: Boolean = false,
+    val overlayGranted: Boolean = false
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val repository: MindPulseRepository
+    private val repository: MindPulseRepository,
+    private val overlayManager: FloatingOverlayManager,
+    diagnosticsBus: EngineDiagnosticsBus
 ) : ViewModel() {
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private data class SettingsDataBundle(
+        val prefs: UserPreferences,
+        val summary: DailySummary,
+        val streak: Int,
+        val rival: FriendRival?,
+        val events: List<ScrollEvent>,
+        val sessions: List<FocusSession>
+    )
+
+    private val dataBundleFlow = combine(
         repository.userPreferences,
         repository.todaySummary,
         repository.streakDays,
-        repository.primaryRival
-    ) { prefs, summary, streak, rival ->
+        repository.primaryRival,
+        combine(repository.todayEvents, repository.completedFocusSessions) { e, s -> e to s }
+    ) { prefs, summary, streak, rival, eventsAndSessions ->
+        SettingsDataBundle(
+            prefs = prefs,
+            summary = summary,
+            streak = streak,
+            rival = rival,
+            events = eventsAndSessions.first,
+            sessions = eventsAndSessions.second
+        )
+    }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        dataBundleFlow,
+        diagnosticsBus.diagnostics
+    ) { bundle, diag ->
+        val todayKey = LocalDate.now().toString()
+        val sessionsToday = bundle.sessions.count { it.dateKey == todayKey }
+        val lateNightCount = bundle.events.count { it.hourOfDay >= 22 || it.hourOfDay < 6 }
+        val focusScore = MetricsCalculator.computeFocusScore(
+            todayCount = bundle.summary.totalCount,
+            dailyLimit = bundle.prefs.dailyLimit,
+            completedFocusSessionsToday = sessionsToday,
+            lateNightCount = lateNightCount
+        )
+        val watchTime = MetricsCalculator.formatSecondsDuration(
+            MetricsCalculator.estimateWatchTimeSeconds(bundle.summary.totalCount)
+        )
+        val perms = PermissionStatusChecker.inspect(context)
+
         SettingsUiState(
-            preferences = prefs,
-            todaySummary = summary,
-            streakDays = streak,
-            primaryRival = rival
+            preferences = bundle.prefs,
+            todaySummary = bundle.summary,
+            streakDays = bundle.streak,
+            focusScore = focusScore,
+            watchTimeFormatted = watchTime,
+            primaryRival = bundle.rival,
+            diagnostics = diag,
+            accessibilityGranted = perms.accessibilityEnabled,
+            overlayGranted = perms.overlayEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -58,6 +116,19 @@ class SettingsViewModel @Inject constructor(
 
     fun setThemePreference(theme: ThemePreference) {
         viewModelScope.launch { repository.setThemePreference(theme) }
+    }
+
+    fun testFloatingPill(): Boolean {
+        val perms = PermissionStatusChecker.inspect(context)
+        if (!perms.overlayEnabled) return false
+        val current = uiState.value
+        overlayManager.showTestPill(
+            count = current.todaySummary.totalCount,
+            limit = current.preferences.dailyLimit,
+            state = current.todaySummary.neuroState,
+            durationMs = 10_000L
+        )
+        return true
     }
 
     fun simulatePlusFiveReels() {
@@ -94,6 +165,17 @@ class SettingsViewModel @Inject constructor(
 
     fun resetTodayCount() {
         viewModelScope.launch { repository.resetTodayCount() }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch { repository.clearAllHistory() }
+    }
+
+    fun exportCsvReport(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val csv = repository.exportCsvReport()
+            onReady(csv)
+        }
     }
 
     fun isWidgetPinSupported(): Boolean = WidgetUpdater.isPinSupported(context)

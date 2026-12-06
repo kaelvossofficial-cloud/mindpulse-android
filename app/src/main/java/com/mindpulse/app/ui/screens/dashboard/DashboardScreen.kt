@@ -1,10 +1,14 @@
 package com.mindpulse.app.ui.screens.dashboard
 
 import android.widget.Toast
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,17 +25,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +69,7 @@ import com.mindpulse.app.ui.theme.MindPulseTheme
 import com.mindpulse.app.ui.theme.tabular
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     onOpenSettings: () -> Unit,
@@ -65,6 +80,7 @@ fun DashboardScreen(
     val colors = MindPulseTheme.colors
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    var showFocusDialog by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissions()
@@ -74,6 +90,7 @@ fun DashboardScreen(
     val neuroState = summary.neuroState
     val stateColor = colors.colorFor(neuroState)
     val stateSoft = colors.softColorFor(neuroState)
+    val engineReady = state.permissions.accessibilityEnabled
 
     Column(
         modifier = Modifier
@@ -83,7 +100,7 @@ fun DashboardScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Top Bar: Avatar + Greeting on left; Streak + Settings on right
+        // Top Bar: Animated Cute Avatar + Greeting + Live Engine Status + Streak + Settings
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -91,11 +108,13 @@ fun DashboardScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 AvatarBadge(
                     avatarId = state.preferences.avatarId,
-                    size = 44.dp
+                    size = 48.dp,
+                    animated = true
                 )
                 Column {
                     Text(
@@ -103,11 +122,22 @@ fun DashboardScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary
                     )
-                    Text(
-                        text = state.preferences.displayName,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.inkPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = state.preferences.displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.inkPrimary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (engineReady) colors.fresh else colors.strained)
+                        )
+                    }
                 }
             }
 
@@ -129,8 +159,8 @@ fun DashboardScreen(
             }
         }
 
-        // Sensor warning banner if Accessibility isn't active yet
-        if (!state.permissions.accessibilityEnabled) {
+        // Sensor warning banner if Accessibility or Overlay isn't active yet
+        if (!state.permissions.allCoreGranted) {
             MindPulseCard(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = colors.strainedSoft,
@@ -144,7 +174,11 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Scroll Counter Inactive",
+                            text = if (!state.permissions.accessibilityEnabled) {
+                                "Scroll Engine Needs Setup"
+                            } else {
+                                "Floating Pill Permission Needed"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.inkPrimary
                         )
@@ -167,7 +201,7 @@ fun DashboardScreen(
         // Hero Ring & NeuroCore Mascot Card
         MindPulseCard(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(22.dp)
+            contentPadding = PaddingValues(20.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -176,19 +210,31 @@ fun DashboardScreen(
                 CircularProgressRing(
                     progress = summary.progressFraction,
                     neuroState = neuroState,
-                    ringSize = 220.dp,
+                    ringSize = 216.dp,
                     strokeWidth = 14.dp
                 ) {
                     NeuroCoreMascot(
                         state = neuroState,
-                        size = 152.dp
+                        size = 152.dp,
+                        interactive = true
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                val animatedCount by animateIntAsState(
+                    targetValue = summary.totalCount,
+                    animationSpec = tween(durationMillis = 320),
+                    label = "animatedHeroCount"
+                )
+                val animatedScore by animateIntAsState(
+                    targetValue = state.focusScore,
+                    animationSpec = tween(durationMillis = 380),
+                    label = "animatedFocusScore"
+                )
 
                 Text(
-                    text = "${summary.totalCount} / ${summary.dailyLimit} REELS",
+                    text = "$animatedCount / ${summary.dailyLimit} REELS",
                     style = MaterialTheme.typography.displaySmall.tabular(),
                     color = colors.inkPrimary
                 )
@@ -206,52 +252,200 @@ fun DashboardScreen(
                     containerColor = stateSoft
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Floating Counter Pill Quick Toggle
+                // 3-Column Live Metrics Strip
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    MetricColumn(
+                        label = "WATCH TIME",
+                        value = state.todayWatchTimeFormatted,
+                        valueColor = colors.inkPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricColumn(
+                        label = "FOCUS SCORE",
+                        value = "$animatedScore",
+                        valueColor = when {
+                            state.focusScore >= 75 -> colors.fresh
+                            state.focusScore >= 45 -> colors.strained
+                            else -> colors.fried
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricColumn(
+                        label = "SESSIONS",
+                        value = "${state.completedSessionsToday}",
+                        valueColor = colors.cobalt,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Floating Counter Pill Quick Toggle + Test Pill Action
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.subtleSurface)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Live Floating Counter Pill",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.inkPrimary
-                        )
-                        Text(
-                            text = if (state.permissions.overlayEnabled) {
-                                "Shows draggable HUD over Reels & Shorts"
-                            } else {
-                                "Overlay permission required in Setup"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Live Floating Counter Pill",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.inkPrimary
+                            )
+                            Text(
+                                text = if (state.permissions.overlayEnabled) {
+                                    "Edge-snapping HUD over Reels & Shorts"
+                                } else {
+                                    "Overlay permission required in Setup"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+                        Switch(
+                            checked = state.preferences.floatingPillEnabled,
+                            onCheckedChange = { checked ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (checked && !state.permissions.overlayEnabled) {
+                                    onOpenPermissions()
+                                } else {
+                                    viewModel.toggleFloatingPill(checked)
+                                }
+                            }
                         )
                     }
-                    Switch(
-                        checked = state.preferences.floatingPillEnabled,
-                        onCheckedChange = { checked ->
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (checked && !state.permissions.overlayEnabled) {
-                                onOpenPermissions()
-                            } else {
-                                viewModel.toggleFloatingPill(checked)
-                            }
+
+                    if (state.preferences.floatingPillEnabled) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!viewModel.previewFloatingPill()) {
+                                    onOpenPermissions()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "Floating pill active for 10s — drag to test edge snap",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Test Floating Pill HUD",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.cobalt
+                            )
                         }
-                    )
+                    }
                 }
+            }
+        }
+
+        // Deep Focus Timer + Instant Freeze Action Row
+        val focusActive = state.focusRemainingSeconds > 0L
+        val freezeActive = state.freezeRemainingSeconds > 0L
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MindPulseCard(
+                modifier = Modifier.weight(1f),
+                containerColor = if (focusActive) colors.freshSoft else colors.card,
+                borderColor = if (focusActive) colors.fresh.copy(alpha = 0.4f) else colors.border,
+                contentPadding = PaddingValues(14.dp),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (focusActive) {
+                        viewModel.cancelFocusTimer()
+                        Toast.makeText(context, "Focus session ended", Toast.LENGTH_SHORT).show()
+                    } else {
+                        showFocusDialog = true
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = null,
+                    tint = colors.fresh
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (focusActive) "Focus Active" else "Focus Timer",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (focusActive) {
+                        val m = state.focusRemainingSeconds / 60
+                        val s = state.focusRemainingSeconds % 60
+                        String.format(Locale.US, "%02d:%02d • Tap stop", m, s)
+                    } else {
+                        "25m deep lock"
+                    },
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = if (focusActive) colors.fresh else colors.inkSecondary
+                )
+            }
+
+            MindPulseCard(
+                modifier = Modifier.weight(1f),
+                containerColor = if (freezeActive) colors.cobaltSoft else colors.card,
+                borderColor = if (freezeActive) colors.cobalt.copy(alpha = 0.4f) else colors.border,
+                contentPadding = PaddingValues(14.dp),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.toggleFreeze()
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AcUnit,
+                    contentDescription = null,
+                    tint = colors.cobalt
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (freezeActive) "Frozen" else "Freeze 30m",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (freezeActive) {
+                        val m = state.freezeRemainingSeconds / 60
+                        val s = state.freezeRemainingSeconds % 60
+                        String.format(Locale.US, "%02d:%02d • Tap end", m, s)
+                    } else {
+                        "Instant shield"
+                    },
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = if (freezeActive) colors.cobalt else colors.inkSecondary
+                )
             }
         }
 
         // App Breakdown Strip (4 Platforms)
         Text(
-            text = "PLATFORM BREAKDOWN",
+            text = "TODAY BY PLATFORM",
             style = MaterialTheme.typography.labelSmall,
             color = colors.inkSecondary
         )
@@ -260,9 +454,11 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val totalToday = summary.totalCount.coerceAtLeast(1)
             SupportedPlatform.entries.forEach { platform ->
                 val count = summary.countFor(platform)
                 val tracked = state.preferences.isTrackingEnabled(platform)
+                val share = (count.toFloat() / totalToday.toFloat()).coerceIn(0f, 1f)
                 MindPulseCard(
                     modifier = Modifier.weight(1f),
                     cornerRadius = 16.dp,
@@ -291,100 +487,24 @@ fun DashboardScreen(
                         fontWeight = FontWeight.Bold,
                         color = colors.inkPrimary
                     )
-                    Text(
-                        text = if (tracked) "Tracked" else "Paused",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (tracked) colors.fresh else colors.inkSecondary
-                    )
-                }
-            }
-        }
-
-        // Quick Focus / Instant Freeze Card
-        val freezeActive = state.freezeRemainingSeconds > 0L
-        MindPulseCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = if (freezeActive) colors.cobaltSoft else colors.card,
-            borderColor = if (freezeActive) colors.cobalt.copy(alpha = 0.35f) else colors.border
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AcUnit,
-                        contentDescription = null,
-                        tint = colors.cobalt
-                    )
-                    Column {
-                        Text(
-                            text = if (freezeActive) "Reels Frozen" else "Instant Focus Freeze",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.inkPrimary
-                        )
-                        val subtitle = if (freezeActive) {
-                            val mins = state.freezeRemainingSeconds / 60
-                            val secs = state.freezeRemainingSeconds % 60
-                            String.format(Locale.US, "%02d:%02d remaining • Short-form feeds locked", mins, secs)
-                        } else {
-                            "Lock all Reels & Shorts immediately for 30 minutes"
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(colors.subtleSurface)
+                    ) {
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(share.coerceAtLeast(0.12f))
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(platform.accentColor)
+                            )
                         }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall.tabular(),
-                            color = colors.inkSecondary
-                        )
                     }
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            if (freezeActive) {
-                OutlinedButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.toggleFreeze()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(
-                        text = "End Freeze Early",
-                        color = colors.cobalt
-                    )
-                }
-            } else {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.toggleFreeze()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.inkPrimary,
-                        contentColor = colors.card
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AcUnit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Freeze Reels Now (30m)",
-                        style = MaterialTheme.typography.labelLarge
-                    )
                 }
             }
         }
@@ -435,5 +555,86 @@ fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (showFocusDialog) {
+        var selectedDuration by remember { mutableIntStateOf(25) }
+        val options = listOf(15, 25, 45, 60)
+
+        AlertDialog(
+            onDismissRequest = { showFocusDialog = false },
+            title = { Text("Start Deep Focus Timer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Reels and Shorts are locked while the timer runs. Completing sessions boosts your daily Focus Score.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        options.forEach { mins ->
+                            FilterChip(
+                                selected = selectedDuration == mins,
+                                onClick = { selectedDuration = mins },
+                                label = { Text("${mins}m") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = colors.freshSoft,
+                                    selectedLabelColor = colors.fresh
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.startFocusTimer(selectedDuration)
+                        showFocusDialog = false
+                        Toast.makeText(context, "${selectedDuration}m Focus Timer started", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.fresh,
+                        contentColor = colors.card
+                    )
+                ) {
+                    Text("Start Session")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFocusDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MetricColumn(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    val colors = MindPulseTheme.colors
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.tabular(),
+            fontWeight = FontWeight.Bold,
+            color = valueColor
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.inkSecondary
+        )
     }
 }

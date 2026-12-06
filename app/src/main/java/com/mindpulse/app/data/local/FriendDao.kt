@@ -34,4 +34,10 @@ interface FriendDao {
 
     @Query("UPDATE friends SET dailyCount = dailyCount + :delta, updatedAtMs = :nowMs WHERE id = :friendId")
     suspend fun incrementFriendCount(friendId: String, delta: Int, nowMs: Long)
+
+    @Query("DELETE FROM friends WHERE id = :friendId")
+    suspend fun deleteFriend(friendId: String)
+
+    @Query("DELETE FROM friends")
+    suspend fun deleteAllFriends()
 }

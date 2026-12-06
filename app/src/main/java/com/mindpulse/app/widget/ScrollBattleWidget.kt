@@ -2,6 +2,7 @@ package com.mindpulse.app.widget
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,8 @@ class ScrollBattleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateLoader.load(context)
         val mascotBitmap = NeuroCoreBitmapRenderer.render(snapshot.neuroState, sizePx = 132)
+        val userAvatarBitmap = AvatarBitmapRenderer.render(snapshot.userAvatarId, sizePx = 80)
+        val rivalAvatarBitmap = snapshot.rivalAvatarId?.let { AvatarBitmapRenderer.render(it, sizePx = 80) }
 
         val openBattlesIntent = Intent(context, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_START_TAB, "battles")
@@ -53,6 +56,8 @@ class ScrollBattleWidget : GlanceAppWidget() {
             ScrollBattleWidgetContent(
                 snapshot = snapshot,
                 mascotBitmap = mascotBitmap,
+                userAvatarBitmap = userAvatarBitmap,
+                rivalAvatarBitmap = rivalAvatarBitmap,
                 openBattlesIntent = openBattlesIntent
             )
         }
@@ -62,21 +67,32 @@ class ScrollBattleWidget : GlanceAppWidget() {
 @Composable
 private fun ScrollBattleWidgetContent(
     snapshot: WidgetStateSnapshot,
-    mascotBitmap: android.graphics.Bitmap,
+    mascotBitmap: Bitmap,
+    userAvatarBitmap: Bitmap,
+    rivalAvatarBitmap: Bitmap?,
     openBattlesIntent: Intent
 ) {
     val accent = stateAccentColor(snapshot.neuroState)
     val inkPrimary = Color(0xFF111827)
     val inkMuted = Color(0xFF6B7280)
-    val filledSegments = (snapshot.progressFraction * 10).toInt().coerceIn(0, 10)
-    val battleLeadColor = if (snapshot.isWinningBattle) Color(0xFF10B981) else Color(0xFFEF4444)
-    val battleLeadText = if (snapshot.isWinningBattle) "WINNING" else "TRAILING"
+    val filledSegments = (snapshot.progressFraction * 12).toInt().coerceIn(0, 12)
+    val hasRival = snapshot.rivalName != null && snapshot.rivalCount != null
+    val battleLeadColor = when {
+        !hasRival -> Color(0xFF2563EB)
+        snapshot.isWinningBattle -> Color(0xFF10B981)
+        else -> Color(0xFFEF4444)
+    }
+    val battleLeadText = when {
+        !hasRival -> "CHALLENGE"
+        snapshot.isWinningBattle -> "WINNING"
+        else -> "TRAILING"
+    }
 
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(Color(0xFFFFFFFF))
-            .cornerRadius(22.dp)
+            .cornerRadius(24.dp)
             .clickable(actionStartActivity(openBattlesIntent))
             .padding(14.dp)
     ) {
@@ -104,10 +120,10 @@ private fun ScrollBattleWidgetContent(
                         )
                     )
                     Text(
-                        text = "${snapshot.neuroState.title} • \uD83D\uDD25 ${snapshot.streakDays}d streak",
+                        text = "${snapshot.neuroState.title} • ${snapshot.focusScore}pt • \uD83D\uDD25 ${snapshot.streakDays}d",
                         style = TextStyle(
                             color = ColorProvider(accent),
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     )
@@ -130,49 +146,82 @@ private fun ScrollBattleWidgetContent(
                 }
             }
 
-            Spacer(modifier = GlanceModifier.height(10.dp))
+            Spacer(modifier = GlanceModifier.height(9.dp))
 
-            // 10-segment Neo-Swiss progress bar
+            // 12-segment Neo-Swiss progress bar
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                for (i in 0 until 10) {
+                for (i in 0 until 12) {
                     Box(
                         modifier = GlanceModifier
                             .defaultWeight()
-                            .height(7.dp)
-                            .cornerRadius(4.dp)
+                            .height(6.dp)
+                            .cornerRadius(3.dp)
                             .background(if (i < filledSegments) accent else Color(0xFFE5E7EB))
                     ) {}
-                    if (i < 9) Spacer(modifier = GlanceModifier.width(3.dp))
+                    if (i < 11) Spacer(modifier = GlanceModifier.width(2.dp))
                 }
             }
 
-            Spacer(modifier = GlanceModifier.height(10.dp))
+            Spacer(modifier = GlanceModifier.height(9.dp))
 
+            // Bottom editorial strip with cute companion avatars
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .background(Color(0xFFF8F9FA))
-                    .cornerRadius(12.dp)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .cornerRadius(14.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "You ${snapshot.todayCount} vs ${snapshot.rivalName} ${snapshot.rivalCount}",
-                    style = TextStyle(
-                        color = ColorProvider(inkPrimary),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                Image(
+                    provider = ImageProvider(userAvatarBitmap),
+                    contentDescription = snapshot.userName,
+                    modifier = GlanceModifier.size(22.dp)
                 )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                if (hasRival && rivalAvatarBitmap != null) {
+                    Text(
+                        text = "You ${snapshot.todayCount} vs",
+                        style = TextStyle(
+                            color = ColorProvider(inkPrimary),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Spacer(modifier = GlanceModifier.width(5.dp))
+                    Image(
+                        provider = ImageProvider(rivalAvatarBitmap),
+                        contentDescription = snapshot.rivalName,
+                        modifier = GlanceModifier.size(22.dp)
+                    )
+                    Spacer(modifier = GlanceModifier.width(5.dp))
+                    Text(
+                        text = "${snapshot.rivalName} ${snapshot.rivalCount}",
+                        style = TextStyle(
+                            color = ColorProvider(inkPrimary),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                } else {
+                    Text(
+                        text = "${snapshot.watchTimeFormatted} watched • Add rival",
+                        style = TextStyle(
+                            color = ColorProvider(inkPrimary),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                }
                 Spacer(modifier = GlanceModifier.defaultWeight())
                 Text(
                     text = battleLeadText,
                     style = TextStyle(
                         color = ColorProvider(battleLeadColor),
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )

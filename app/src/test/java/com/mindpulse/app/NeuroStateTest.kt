@@ -1,5 +1,6 @@
 package com.mindpulse.app
 
+import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.domain.model.NeuroState
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,5 +24,14 @@ class NeuroStateTest {
     fun `zero limit edge case handles fresh at zero and fried above zero`() {
         assertEquals(NeuroState.FRESH, NeuroState.fromProgress(0, 0))
         assertEquals(NeuroState.FRIED, NeuroState.fromProgress(1, 0))
+    }
+
+    @Test
+    fun `avatarId fromName preserves v1_0_0 upgrade compatibility`() {
+        assertEquals(AvatarId.MOCHI, AvatarId.fromName("PRISM"))
+        assertEquals(AvatarId.NOVA, AvatarId.fromName("ORBIT"))
+        assertEquals(AvatarId.KIBO, AvatarId.fromName("HEX"))
+        assertEquals(AvatarId.ZUZU, AvatarId.fromName("ZUZU"))
+        assertEquals(AvatarId.MOCHI, AvatarId.fromName("UNKNOWN"))
     }
 }

@@ -518,15 +518,21 @@ private fun StepProfileContent(
                                     ) {
                                         AvatarBadge(
                                             avatarId = avatar,
-                                            size = 44.dp,
-                                            selected = isSelected
+                                            size = 46.dp,
+                                            selected = isSelected,
+                                            animated = true
                                         )
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Spacer(modifier = Modifier.height(5.dp))
                                         Text(
                                             text = avatar.displayName,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isSelected) colors.cobalt else colors.inkSecondary,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            color = if (isSelected) colors.cobalt else colors.inkPrimary,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = avatar.tagline,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.inkSecondary
                                         )
                                     }
                                 }
