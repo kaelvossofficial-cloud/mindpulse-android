@@ -3,13 +3,16 @@ package com.mindpulse.app
 import android.app.Application
 import android.content.Intent
 import com.mindpulse.app.data.repository.MindPulseRepository
+import com.mindpulse.app.domain.model.DailySummary
 import com.mindpulse.app.service.FloatingOverlayManager
 import com.mindpulse.app.service.PillActionCallbacks
+import com.mindpulse.app.service.ReceiptShareHelper
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -54,6 +57,31 @@ class MindPulseApplication : Application() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 startActivity(chooser)
+            }
+
+            override fun onShareReceipt(summary: DailySummary) {
+                ReceiptShareHelper.shareReceiptPng(this@MindPulseApplication, summary)
+            }
+
+            override fun onToggleTomorrowLock(enable: Boolean) {
+                appScope.launch {
+                    if (enable) {
+                        repository.scheduleTomorrowLock()
+                    } else {
+                        repository.clearTomorrowLock()
+                    }
+                }
+            }
+
+            override fun onToggleInstantFreeze() {
+                appScope.launch {
+                    val prefs = repository.userPreferences.first()
+                    if (System.currentTimeMillis() < prefs.freezeUntilMs) {
+                        repository.cancelInstantFreeze()
+                    } else {
+                        repository.startInstantFreeze(30)
+                    }
+                }
             }
         })
 

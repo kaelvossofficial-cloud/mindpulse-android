@@ -220,6 +220,10 @@ class MindPulseRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun setPillRemindersEnabled(enabled: Boolean) {
+        preferencesStore.setPillRemindersEnabled(enabled)
+    }
+
     override suspend fun snoozeFloatingPill(durationHours: Int) {
         val clampedHours = durationHours.coerceIn(1, 24)
         val untilMs = System.currentTimeMillis() + clampedHours * 3_600_000L
@@ -228,6 +232,19 @@ class MindPulseRepositoryImpl @Inject constructor(
 
     override suspend fun resumeFloatingPill() {
         preferencesStore.setPillHiddenUntilMs(0L)
+    }
+
+    override suspend fun scheduleTomorrowLock() {
+        val tomorrowKey = LocalDate.now().plusDays(1).toString()
+        preferencesStore.setTomorrowLockDateKey(tomorrowKey)
+    }
+
+    override suspend fun clearTomorrowLock() {
+        preferencesStore.setTomorrowLockDateKey("")
+    }
+
+    override suspend fun recordUrgeResetCompleted() {
+        preferencesStore.incrementUrgeResetsCompleted()
     }
 
     override suspend fun setThemePreference(theme: ThemePreference) {

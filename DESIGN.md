@@ -67,3 +67,16 @@ Each character animates with staggered periodic eye blinking, gentle idle floati
 6. `NOVA` — **Nova** (*Star Sprite*, Amber `#F59E0B`)
 7. `ZUZU` — **Zuzu** (*Playful Cat*, Rose `#E11D48`)
 8. `SORA` — **Sora** (*Zen Panda*, Obsidian `#1E293B`)
+
+---
+
+## 4. Floating Orb Pill Hub, Micro-Reminders & Thermal Scroll Receipt (`v1.3.0`)
+
+- **NeuroCore Orb Badge (`FloatingOverlayManager.kt`):**
+  - Compact circular frosted orb (`#E817191E` fill, `2dp` state-colored border) with overlapping warm-alabaster count badge (`#FFFDF7`), continuous gentle breathing pulse (`1.0f -> 1.045f`), fatigue micro-shiver in `Cracking`/`Fried`, and squish-bounce increment pop.
+- **Micro-Reminder Speech Bubbles:**
+  - Obsidian capsule (`#F2161614`, `18dp` radius) sliding in smoothly below the orb on real milestones (every 5 reels, 40%/75%/90%/100% thresholds, rival overtakes, and late-night scrolling).
+- **3-Tab Interactive Pill Hub (`Metrics` | `Receipt` | `Battles`):**
+  - Dark frosted modal (`#F8161614` canvas, `#22221F` surface tiles, `#2C2C29` `1dp` border).
+  - **Metrics Tab:** 2×2 Live Metrics Matrix (`Watch Time`, `Focus Score`, `Yearly Pace`, `Streak`), 4-platform live breakdown strip, instant `Freeze 30m`, and `1 hr / 24 hr` counter snooze.
+  - **Thermal Receipt ("Today's Bill"):** Cream paper (`#FAF7F0`) with sawtooth serrated bottom edge, dashed monospace rules, platform breakdown, solid total rule, annual pace projection, `"NO REFUNDS."`, tilted dynamic rubber stamp, warm-gold **`Lock reels from tomorrow`** (`#FCD39D` / `#1A140B`), and high-DPI PNG share (`ReceiptBitmapRenderer.kt`).

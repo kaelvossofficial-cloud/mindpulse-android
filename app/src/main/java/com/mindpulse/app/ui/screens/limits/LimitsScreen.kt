@@ -181,6 +181,32 @@ fun LimitsScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Lock Reels From Tomorrow",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.inkPrimary
+                    )
+                    Text(
+                        text = "Pre-commit to zero Reels & Shorts for the entire day tomorrow.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = state.tomorrowLocked,
+                    onCheckedChange = viewModel::setTomorrowLock
+                )
+            }
+
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = colors.border)
 
             Text(
@@ -279,6 +305,32 @@ fun LimitsScreen(
                 Switch(
                     checked = prefs.countFirstReelOnOpen,
                     onCheckedChange = viewModel::setCountFirstReelOnOpen
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Floating Pill Reminder Bubbles",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.inkPrimary
+                    )
+                    Text(
+                        text = "Show brief animated nudges under the pill at milestones and limit warnings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = prefs.pillRemindersEnabled,
+                    onCheckedChange = viewModel::setPillRemindersEnabled
                 )
             }
         }

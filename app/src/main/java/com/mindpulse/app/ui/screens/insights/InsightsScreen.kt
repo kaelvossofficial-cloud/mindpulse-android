@@ -23,8 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +55,7 @@ import com.mindpulse.app.domain.engine.MetricsCalculator
 import com.mindpulse.app.domain.model.DailySummary
 import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.domain.model.SupportedPlatform
+import com.mindpulse.app.service.ReceiptShareHelper
 import com.mindpulse.app.ui.components.MindPulseCard
 import com.mindpulse.app.ui.components.StatusPill
 import com.mindpulse.app.ui.theme.MindPulseTheme
@@ -64,6 +70,7 @@ fun InsightsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = MindPulseTheme.colors
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
     Column(
@@ -74,11 +81,30 @@ fun InsightsScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "Insights & Reports",
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.inkPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Insights & Reports",
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.inkPrimary
+            )
+            OutlinedButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    ReceiptShareHelper.shareReceiptPng(context, state.todaySummary)
+                },
+                modifier = Modifier.height(42.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Share Bill", style = MaterialTheme.typography.labelMedium)
+            }
+        }
 
         // 4-Tab Segmented Timeframe Selector: Today | 7D | 28D | So Far
         Surface(

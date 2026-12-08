@@ -8,6 +8,7 @@ import com.mindpulse.app.domain.model.DetoxWindow
 import com.mindpulse.app.domain.model.SupportedPlatform
 import com.mindpulse.app.domain.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +18,8 @@ import kotlinx.coroutines.launch
 
 data class LimitsUiState(
     val preferences: UserPreferences = UserPreferences(),
-    val detoxWindows: List<DetoxWindow> = emptyList()
+    val detoxWindows: List<DetoxWindow> = emptyList(),
+    val tomorrowLocked: Boolean = false
 )
 
 @HiltViewModel
@@ -29,9 +31,11 @@ class LimitsViewModel @Inject constructor(
         repository.userPreferences,
         repository.detoxWindows
     ) { prefs, windows ->
+        val tomorrowKey = LocalDate.now().plusDays(1).toString()
         LimitsUiState(
             preferences = prefs,
-            detoxWindows = windows
+            detoxWindows = windows,
+            tomorrowLocked = prefs.tomorrowLockDateKey == tomorrowKey
         )
     }.stateIn(
         scope = viewModelScope,
@@ -51,6 +55,16 @@ class LimitsViewModel @Inject constructor(
         viewModelScope.launch { repository.setStrictModeEnabled(enabled) }
     }
 
+    fun setTomorrowLock(enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled) {
+                repository.scheduleTomorrowLock()
+            } else {
+                repository.clearTomorrowLock()
+            }
+        }
+    }
+
     fun setSpeedBumpInterval(interval: Int) {
         viewModelScope.launch { repository.setSpeedBumpInterval(interval) }
     }
@@ -61,6 +75,10 @@ class LimitsViewModel @Inject constructor(
 
     fun setCountFirstReelOnOpen(enabled: Boolean) {
         viewModelScope.launch { repository.setCountFirstReelOnOpen(enabled) }
+    }
+
+    fun setPillRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setPillRemindersEnabled(enabled) }
     }
 
     fun setPlatformTracking(platform: SupportedPlatform, enabled: Boolean) {

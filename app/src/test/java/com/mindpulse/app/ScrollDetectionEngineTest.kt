@@ -332,6 +332,15 @@ class ScrollDetectionEngineTest {
             engine.processEvent(reels, 5_000L, focusPrefs, 3, null)
         )
 
+        val lockedPrefs = UserPreferences(dailyLimit = 40, tomorrowLockDateKey = "2026-12-09")
+        assertEquals(
+            ScrollDecision.Block(SupportedPlatform.INSTAGRAM, BlockReason.TOMORROW_LOCK),
+            engine.processEvent(reels, 5_000L, lockedPrefs, 3, null, todayDateKey = "2026-12-09")
+        )
+        assertTrue(
+            engine.processEvent(reels, 5_000L, lockedPrefs, 3, null, todayDateKey = "2026-12-08") !is ScrollDecision.Block
+        )
+
         val detoxWindow = DetoxWindow("w1", "Sleep Guard", 22 * 60 + 30, 7 * 60, true)
         val normalPrefs = UserPreferences(dailyLimit = 40)
         assertEquals(

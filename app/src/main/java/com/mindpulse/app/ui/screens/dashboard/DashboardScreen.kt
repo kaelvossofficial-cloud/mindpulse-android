@@ -1,9 +1,14 @@
 package com.mindpulse.app.ui.screens.dashboard
 
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,9 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,10 +50,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,15 +64,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindpulse.app.domain.engine.MetricsCalculator
+import com.mindpulse.app.domain.model.DailySummary
+import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.domain.model.SupportedPlatform
 import com.mindpulse.app.ui.components.AvatarBadge
 import com.mindpulse.app.ui.components.CircularProgressRing
@@ -67,7 +97,10 @@ import com.mindpulse.app.ui.components.StatusPill
 import com.mindpulse.app.ui.components.StreakFlameBadge
 import com.mindpulse.app.ui.theme.MindPulseTheme
 import com.mindpulse.app.ui.theme.tabular
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,6 +114,8 @@ fun DashboardScreen(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var showFocusDialog by remember { mutableStateOf(false) }
+    var showReceiptDialog by remember { mutableStateOf(false) }
+    var showBreathingDialog by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissions()
@@ -191,6 +226,56 @@ fun DashboardScreen(
                     StatusPill(
                         text = "Setup",
                         accentColor = colors.strained,
+                        containerColor = colors.card,
+                        leadingDot = false
+                    )
+                }
+            }
+        }
+
+        // Active Tomorrow Lock Banner
+        if (state.tomorrowLocked) {
+            MindPulseCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = colors.cobaltSoft,
+                borderColor = colors.cobalt.copy(alpha = 0.35f),
+                onClick = {
+                    viewModel.toggleTomorrowLock()
+                    Toast.makeText(context, "Tomorrow lock canceled", Toast.LENGTH_SHORT).show()
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = colors.cobalt,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Tomorrow Lock Active",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.inkPrimary
+                            )
+                            Text(
+                                text = "Reels & Shorts stay locked tomorrow • Tap to cancel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+                    }
+                    StatusPill(
+                        text = "Committed",
+                        accentColor = colors.cobalt,
                         containerColor = colors.card,
                         leadingDot = false
                     )
@@ -312,7 +397,7 @@ fun DashboardScreen(
                                 text = when {
                                     !state.permissions.overlayEnabled -> "Overlay permission required in Setup"
                                     isPillSnoozed -> "Hidden for ${formatHoursMinutes(state.pillHiddenRemainingSeconds)} • Still counting"
-                                    else -> "Tap for competition • Hold to hide 1h / 24h"
+                                    else -> "Tap for Metrics & Bill • Hold to hide"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isPillSnoozed) colors.strained else colors.inkSecondary
@@ -365,7 +450,7 @@ fun DashboardScreen(
                                     } else {
                                         Toast.makeText(
                                             context,
-                                            "Floating pill active (12s) — tap for competition, hold to hide",
+                                            "Floating pill active (12s) — tap for Metrics & Bill, hold to hide",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -387,7 +472,7 @@ fun DashboardScreen(
             }
         }
 
-        // Deep Focus Timer + Instant Freeze Action Row
+        // 2x2 Tactile Quick Action Grid: Focus Timer, Freeze 30m, Today's Bill, 60s Reset
         val focusActive = state.focusRemainingSeconds > 0L
         val freezeActive = state.freezeRemainingSeconds > 0L
 
@@ -471,6 +556,73 @@ fun DashboardScreen(
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MindPulseCard(
+                modifier = Modifier.weight(1f),
+                containerColor = colors.card,
+                borderColor = colors.border,
+                contentPadding = PaddingValues(14.dp),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showReceiptDialog = true
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                    contentDescription = null,
+                    tint = colors.strained
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Today's Bill",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = state.annualPaceHeadline,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            MindPulseCard(
+                modifier = Modifier.weight(1f),
+                containerColor = colors.card,
+                borderColor = colors.border,
+                contentPadding = PaddingValues(14.dp),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showBreathingDialog = true
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SelfImprovement,
+                    contentDescription = null,
+                    tint = colors.fresh
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "60s Reset",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Urge breathing • +20 XP",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         // App Breakdown Strip (4 Platforms)
         Text(
             text = "TODAY BY PLATFORM",
@@ -537,6 +689,9 @@ fun DashboardScreen(
             }
         }
 
+        // Focus Rank, Daily Quests & Milestone Badges Card
+        EngagementHubCard(state = state)
+
         // Home Widget Quick Pin Card
         if (viewModel.isWidgetPinSupported()) {
             MindPulseCard(modifier = Modifier.fillMaxWidth()) {
@@ -578,7 +733,7 @@ fun DashboardScreen(
                         modifier = Modifier.height(48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Pin 2x2")
+                        Text("Pin", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -639,13 +794,675 @@ fun DashboardScreen(
             }
         )
     }
+
+    if (showReceiptDialog) {
+        TodayBillDialog(
+            summary = state.todaySummary,
+            tomorrowLocked = state.tomorrowLocked,
+            onToggleTomorrowLock = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.toggleTomorrowLock()
+                Toast.makeText(
+                    context,
+                    if (state.tomorrowLocked) "Tomorrow lock canceled" else "Reels locked for tomorrow",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onShareBill = {
+                showReceiptDialog = false
+                viewModel.shareTodayReceipt()
+            },
+            onDismiss = { showReceiptDialog = false }
+        )
+    }
+
+    if (showBreathingDialog) {
+        BreathingResetDialog(
+            onCompleted = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.completeUrgeReset()
+            },
+            onDismiss = { showBreathingDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun EngagementHubCard(state: DashboardUiState) {
+    val colors = MindPulseTheme.colors
+    val rank = state.focusRank
+    val completedQuests = state.dailyQuests.count { it.completed }
+    val unlockedBadges = state.badges.count { it.unlocked }
+
+    MindPulseCard(modifier = Modifier.fillMaxWidth()) {
+        // Focus Rank & XP Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = null,
+                    tint = colors.cobalt,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Lv.${rank.level} • ${rank.title}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.inkPrimary
+                )
+            }
+            StatusPill(
+                text = "${rank.xp} XP",
+                accentColor = colors.cobalt,
+                containerColor = colors.cobaltSoft,
+                leadingDot = false
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(CircleShape)
+                .background(colors.subtleSurface)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(rank.progressFraction.coerceIn(0.04f, 1f))
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(colors.cobalt)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = if (rank.level >= 5) {
+                "Max Rank Achieved • ${rank.xp} Total XP"
+            } else {
+                "${rank.xp} / ${rank.nextLevelXp} XP to next rank"
+            },
+            style = MaterialTheme.typography.labelSmall.tabular(),
+            color = colors.inkSecondary
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = colors.border)
+
+        // Daily Quests
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "DAILY QUESTS",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary
+            )
+            StatusPill(
+                text = "$completedQuests / ${state.dailyQuests.size} Done",
+                accentColor = colors.fresh,
+                containerColor = colors.freshSoft,
+                leadingDot = false
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.dailyQuests.forEach { quest ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.subtleSurface)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (quest.completed) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Completed",
+                            tint = colors.fresh,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .border(2.dp, colors.border, CircleShape)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = quest.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.inkPrimary
+                        )
+                        Text(
+                            text = quest.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary
+                        )
+                    }
+
+                    StatusPill(
+                        text = quest.progressText,
+                        accentColor = if (quest.completed) colors.fresh else colors.inkSecondary,
+                        containerColor = colors.card,
+                        leadingDot = false
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = colors.border)
+
+        // Milestone Badges
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "MILESTONE BADGES",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary
+            )
+            Text(
+                text = "$unlockedBadges / ${state.badges.size} Unlocked",
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = colors.cobalt
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.badges.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { badge ->
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (badge.unlocked) colors.freshSoft else colors.subtleSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (badge.unlocked) colors.fresh.copy(alpha = 0.45f) else colors.border
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (badge.unlocked) Icons.Rounded.Verified else Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = if (badge.unlocked) colors.fresh else colors.inkSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = badge.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = badge.criteria,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayBillDialog(
+    summary: DailySummary,
+    tomorrowLocked: Boolean,
+    onToggleTomorrowLock: () -> Unit,
+    onShareBill: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MindPulseTheme.colors
+    val inkColor = Color(0xFF111827)
+    val mutedColor = Color(0xFF6B7280)
+    val paperColor = Color(0xFFFAF7F0)
+    val stateColor = colors.colorFor(summary.neuroState)
+
+    val formattedDate = remember(summary.dateKey) {
+        runCatching {
+            LocalDate.parse(summary.dateKey).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.US))
+        }.getOrDefault("Today")
+    }
+
+    val platformsToShow = remember(summary) {
+        val all = listOf(
+            SupportedPlatform.YOUTUBE,
+            SupportedPlatform.INSTAGRAM,
+            SupportedPlatform.FACEBOOK,
+            SupportedPlatform.SNAPCHAT
+        )
+        val nonZero = all.filter { summary.countFor(it) > 0 }
+        if (nonZero.isNotEmpty()) nonZero else listOf(
+            SupportedPlatform.YOUTUBE,
+            SupportedPlatform.INSTAGRAM,
+            SupportedPlatform.FACEBOOK
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xCC1E1F24))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = Color.White
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Thermal Serrated Paper Card
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val toothH = 10.dp.toPx()
+                    val teeth = 22
+                    val toothW = w / teeth
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(w, 0f)
+                        lineTo(w, h - toothH)
+                        for (i in teeth - 1 downTo 0) {
+                            lineTo((i + 0.5f) * toothW, h)
+                            lineTo(i * toothW, h - toothH)
+                        }
+                        close()
+                    }
+                    drawPath(path = path, color = paperColor)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "MINDPULSE",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        color = inkColor
+                    )
+                    Text(
+                        text = "$formattedDate • Today's bill",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Serif,
+                        color = mutedColor
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ReceiptDashedLine()
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    platformsToShow.forEach { platform ->
+                        val cnt = summary.countFor(platform)
+                        val timeStr = if (cnt == 0) {
+                            "0m"
+                        } else {
+                            MetricsCalculator.formatSecondsDuration(MetricsCalculator.estimateWatchTimeSeconds(cnt))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column {
+                                Text(
+                                    text = platform.displayName,
+                                    fontSize = 15.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    color = inkColor
+                                )
+                                Text(
+                                    text = "$cnt ${if (cnt == 1) "reel" else "reels"}",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    color = mutedColor
+                                )
+                            }
+                            Text(
+                                text = timeStr,
+                                fontSize = 15.sp,
+                                fontFamily = FontFamily.Serif,
+                                style = MaterialTheme.typography.bodyLarge.tabular(),
+                                color = inkColor
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(thickness = 2.dp, color = inkColor)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val totalTime = if (summary.totalCount == 0) {
+                        "0m"
+                    } else {
+                        MetricsCalculator.formatSecondsDuration(
+                            MetricsCalculator.estimateWatchTimeSeconds(summary.totalCount)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "TOTAL",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Black,
+                            color = inkColor
+                        )
+                        Text(
+                            text = totalTime,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Black,
+                            style = MaterialTheme.typography.titleLarge.tabular(),
+                            color = stateColor
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ReceiptDashedLine()
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = MetricsCalculator.formatAnnualPaceHeadline(summary.totalCount),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        color = inkColor,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ReceiptDashedLine()
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "NO REFUNDS.",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.5.sp,
+                            color = mutedColor
+                        )
+                        Box(
+                            modifier = Modifier
+                                .rotate(-8.5f)
+                                .border(2.dp, stateColor, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = MetricsCalculator.receiptStampLabel(summary.neuroState, summary.totalCount),
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                color = stateColor,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Button(
+                onClick = onToggleTomorrowLock,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(25.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (tomorrowLocked) Color(0xFFA7F3D0) else Color(0xFFFCD39D),
+                    contentColor = Color(0xFF1A140B)
+                )
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (tomorrowLocked) "Locked from tomorrow • Tap to cancel" else "Lock reels from tomorrow",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Button(
+                onClick = onShareBill,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(25.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF252522),
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "Share my bill", fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptDashedLine() {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp)
+    ) {
+        drawLine(
+            color = Color(0xFFD1CDC4),
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = 3f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+        )
+    }
+}
+
+@Composable
+private fun BreathingResetDialog(
+    onCompleted: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MindPulseTheme.colors
+    val haptics = LocalHapticFeedback.current
+    var remainingSeconds by remember { mutableIntStateOf(60) }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var rewardGranted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (remainingSeconds > 0) {
+            delay(1000L)
+            remainingSeconds -= 1
+            elapsedSeconds += 1
+        }
+        if (!rewardGranted) {
+            rewardGranted = true
+            onCompleted()
+        }
+    }
+
+    val cycleSecond = elapsedSeconds % 12
+    val phaseLabel = when (cycleSecond) {
+        in 0..3 -> "Inhale slowly"
+        in 4..7 -> "Hold steady"
+        else -> "Exhale & let go"
+    }
+    LaunchedEffect(phaseLabel) {
+        if (remainingSeconds in 1..59) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    val targetScale = when (cycleSecond) {
+        in 0..3 -> 1.14f
+        in 4..7 -> 1.14f
+        else -> 0.84f
+    }
+    val animatedScale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+        label = "breathHaloScale"
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        MindPulseCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(22.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                StatusPill(
+                    text = if (remainingSeconds == 0) "+20 XP • Calm Restored" else "60s Urge Reset",
+                    accentColor = colors.fresh,
+                    containerColor = colors.freshSoft
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Box(
+                    modifier = Modifier.size(168.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(144.dp)
+                            .scale(animatedScale)
+                            .clip(CircleShape)
+                            .background(colors.freshSoft)
+                    )
+                    NeuroCoreMascot(
+                        state = NeuroState.FRESH,
+                        size = 112.dp,
+                        interactive = true
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = if (remainingSeconds == 0) "Urge Cleared" else phaseLabel,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.inkPrimary
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = if (remainingSeconds == 0) {
+                        "Great discipline — closing a crave loop strengthens focus."
+                    } else {
+                        String.format(Locale.US, "00:%02d remaining", remainingSeconds)
+                    },
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    color = colors.inkSecondary,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (remainingSeconds == 0) colors.fresh else colors.cobalt,
+                        contentColor = colors.card
+                    )
+                ) {
+                    Text(if (remainingSeconds == 0) "Done" else "End Early")
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun MetricColumn(
     label: String,
     value: String,
-    valueColor: androidx.compose.ui.graphics.Color,
+    valueColor: Color,
     modifier: Modifier = Modifier
 ) {
     val colors = MindPulseTheme.colors

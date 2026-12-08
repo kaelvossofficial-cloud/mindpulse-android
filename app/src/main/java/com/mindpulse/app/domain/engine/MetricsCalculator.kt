@@ -1,6 +1,7 @@
 package com.mindpulse.app.domain.engine
 
 import com.mindpulse.app.domain.model.DailySummary
+import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.domain.model.ScrollEvent
 import com.mindpulse.app.domain.model.SupportedPlatform
 import java.util.Locale
@@ -210,6 +211,47 @@ object MetricsCalculator {
             else -> "${mins}m"
         }
     }
+
+    fun estimateAnnualDaysAtPace(todayReelCount: Int): Double {
+        val safeCount = todayReelCount.coerceAtLeast(0).toDouble()
+        return (safeCount * SECONDS_PER_REEL * 365.0) / 86_400.0
+    }
+
+    fun formatAnnualPaceHeadline(todayReelCount: Int): String {
+        val safeCount = todayReelCount.coerceAtLeast(0)
+        if (safeCount <= 0) return "Clean slate today."
+        val annualHours = (safeCount.toDouble() * SECONDS_PER_REEL * 365.0) / 3600.0
+        if (annualHours < 24.0) {
+            val roundedHours = annualHours.roundToInt().coerceAtLeast(1)
+            return "That's $roundedHours ${if (roundedHours == 1) "hour" else "hours"} a year."
+        }
+        val roundedDays = (annualHours / 24.0).roundToInt().coerceAtLeast(1)
+        return "That's $roundedDays ${if (roundedDays == 1) "day" else "days"} a year."
+    }
+
+    fun formatCompactAnnualPace(todayReelCount: Int): String {
+        val safeCount = todayReelCount.coerceAtLeast(0)
+        if (safeCount <= 0) return "0d / yr"
+        val annualHours = (safeCount.toDouble() * SECONDS_PER_REEL * 365.0) / 3600.0
+        if (annualHours < 24.0) {
+            val roundedHours = annualHours.roundToInt().coerceAtLeast(1)
+            return "${roundedHours}h / yr"
+        }
+        val roundedDays = (annualHours / 24.0).roundToInt().coerceAtLeast(1)
+        return "${roundedDays}d / yr"
+    }
+
+    fun receiptStampLabel(state: NeuroState, totalReels: Int): String =
+        if (totalReels <= 0) {
+            "ZERO SCROLL\nCLEAN MIND"
+        } else {
+            when (state) {
+                NeuroState.FRESH -> "SHARP MIND\nUNDER BUDGET"
+                NeuroState.STRAINED -> "FOG WARNING\nSCROLL TAX"
+                NeuroState.CRACKING -> "DOOMSCROLL\nALERT"
+                NeuroState.FRIED -> "CERTIFIED\nSCROLLROT"
+            }
+        }
 
     fun buildCsvReport(allLogs: List<DailySummary>): String {
         val sb = StringBuilder()

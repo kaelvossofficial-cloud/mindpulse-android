@@ -6,6 +6,8 @@ import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.mindpulse.app.data.repository.MindPulseRepository
+import com.mindpulse.app.domain.engine.EngagementEngine
+import com.mindpulse.app.domain.engine.MetricsCalculator
 import com.mindpulse.app.domain.engine.ScrollDetectionEngine
 import com.mindpulse.app.domain.engine.SnapshotEventType
 import com.mindpulse.app.domain.engine.SurfaceSnapshot
@@ -21,6 +23,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import java.time.LocalDate
 import java.time.LocalTime
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicInteger
@@ -62,6 +65,15 @@ class ScrollMonitorService : AccessibilityService() {
 
     @Volatile
     private var latestFriends: List<FriendRival> = emptyList()
+
+    @Volatile
+    private var latestStreakDays: Int = 1
+
+    @Volatile
+    private var latestTodayLateNightCount: Int = 0
+
+    @Volatile
+    private var latestSessionsToday: Int = 0
 
     private val optimisticCount = AtomicInteger(0)
     private var lastSyncedDateKey: String = ""
@@ -109,6 +121,22 @@ class ScrollMonitorService : AccessibilityService() {
         serviceScope.launch {
             repository.friends.collectLatest { friends ->
                 latestFriends = friends
+            }
+        }
+        serviceScope.launch {
+            repository.streakDays.collectLatest { streak ->
+                latestStreakDays = streak
+            }
+        }
+        serviceScope.launch {
+            repository.todayEvents.collectLatest { events ->
+                latestTodayLateNightCount = events.count { it.hourOfDay >= 22 || it.hourOfDay < 6 }
+            }
+        }
+        serviceScope.launch {
+            repository.completedFocusSessions.collectLatest { sessions ->
+                val todayKey = LocalDate.now().toString()
+                latestSessionsToday = sessions.count { it.dateKey == todayKey }
             }
         }
     }
@@ -182,6 +210,7 @@ class ScrollMonitorService : AccessibilityService() {
 
         val snapshot = captureSurfaceSnapshot(event, effectivePkg, activeRootNode)
         val nowMs = System.currentTimeMillis()
+        val todayDateKey = LocalDate.now().toString()
         val nowTime = LocalTime.now()
         val minuteOfDay = nowTime.hour * 60 + nowTime.minute
         val activeDetox = latestDetoxWindows.firstOrNull { it.isActiveAt(minuteOfDay) }
@@ -192,7 +221,8 @@ class ScrollMonitorService : AccessibilityService() {
             nowMs = nowMs,
             preferences = latestPreferences,
             todayTotalCount = currentLiveCount,
-            activeDetoxWindow = activeDetox
+            activeDetoxWindow = activeDetox,
+            todayDateKey = todayDateKey
         )
 
         when (decision) {
@@ -225,9 +255,22 @@ class ScrollMonitorService : AccessibilityService() {
                         repository.recordReelScroll(decision.platform, 1)
                     }
                 }
-                if (latestPreferences.isPillVisibleAt(nowMs)) {
-                    overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform))
+                val pillVisible = latestPreferences.isPillVisibleAt(nowMs)
+                if (pillVisible) {
+                    overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform, nowMs))
                     startForegroundWatchdog()
+                    if (decision.incremented && latestPreferences.pillRemindersEnabled) {
+                        val rival = latestFriends.firstOrNull { it.isPrimaryRival } ?: latestFriends.firstOrNull()
+                        EngagementEngine.pickPillReminder(
+                            newCount = updatedCount,
+                            dailyLimit = latestPreferences.dailyLimit,
+                            hourOfDay = nowTime.hour,
+                            primaryRivalName = rival?.displayName,
+                            primaryRivalCount = rival?.dailyCount
+                        )?.let { reminder ->
+                            overlayManager.showPillReminder(reminder.headline, reminder.isUrgent)
+                        }
+                    }
                 } else {
                     overlayManager.hideLivePillOnly()
                     stopForegroundWatchdog()
@@ -247,7 +290,7 @@ class ScrollMonitorService : AccessibilityService() {
                     repository.recordReelScroll(decision.platform, 1)
                 }
                 if (latestPreferences.isPillVisibleAt(nowMs)) {
-                    overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform))
+                    overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform, nowMs))
                     startForegroundWatchdog()
                 } else {
                     overlayManager.hideLivePillOnly()
@@ -330,8 +373,28 @@ class ScrollMonitorService : AccessibilityService() {
         watchdogJob = null
     }
 
-    private fun buildHudData(count: Int, platform: SupportedPlatform): PillHudData {
+    private fun buildHudData(count: Int, platform: SupportedPlatform, nowMs: Long): PillHudData {
         val prefs = latestPreferences
+        val base = latestSummary
+        val delta = (count - base.totalCount).coerceAtLeast(0)
+        val liveSummary = if (delta > 0) {
+            when (platform) {
+                SupportedPlatform.INSTAGRAM -> base.copy(instagramCount = base.instagramCount + delta)
+                SupportedPlatform.YOUTUBE -> base.copy(youtubeCount = base.youtubeCount + delta)
+                SupportedPlatform.FACEBOOK -> base.copy(facebookCount = base.facebookCount + delta)
+                SupportedPlatform.SNAPCHAT -> base.copy(snapchatCount = base.snapchatCount + delta)
+            }
+        } else {
+            base
+        }.copy(dailyLimit = prefs.dailyLimit)
+
+        val focusScore = MetricsCalculator.computeFocusScore(
+            todayCount = count,
+            dailyLimit = prefs.dailyLimit,
+            completedFocusSessionsToday = latestSessionsToday,
+            lateNightCount = latestTodayLateNightCount
+        )
+
         return PillHudData(
             todayCount = count,
             dailyLimit = prefs.dailyLimit,
@@ -340,7 +403,12 @@ class ScrollMonitorService : AccessibilityService() {
             userAvatarId = prefs.avatarId,
             inviteCode = prefs.inviteCode,
             friends = latestFriends,
-            platformLabel = platform.feedFeatureName
+            platformLabel = platform.feedFeatureName,
+            todaySummary = liveSummary,
+            streakDays = latestStreakDays,
+            focusScore = focusScore,
+            tomorrowLocked = prefs.tomorrowLockDateKey == LocalDate.now().plusDays(1).toString(),
+            freezeActive = nowMs < prefs.freezeUntilMs
         )
     }
 
@@ -375,7 +443,6 @@ class ScrollMonitorService : AccessibilityService() {
         val eventClass = event.className?.toString().orEmpty()
         val sourceNode = runCatching { event.source }.getOrNull()
 
-        // Determine if scroll event originated from the full-screen vertical Reels/Shorts feed pager
         val isFeedScrollSource = if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             false
         } else if (isNonFeedScrollWidget(eventClass)) {
@@ -397,7 +464,6 @@ class ScrollMonitorService : AccessibilityService() {
                 eventClass.contains("RecyclerView", ignoreCase = true)
         }
 
-        // Collect ancestor viewIds (avoid pushing generic class names as positive cues)
         var ancestor = sourceNode
         var depth = 0
         while (ancestor != null && depth < 4) {

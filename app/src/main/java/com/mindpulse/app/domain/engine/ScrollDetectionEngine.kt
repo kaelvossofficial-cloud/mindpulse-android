@@ -157,7 +157,8 @@ class ScrollDetectionEngine(
         nowMs: Long,
         preferences: UserPreferences,
         todayTotalCount: Int,
-        activeDetoxWindow: DetoxWindow?
+        activeDetoxWindow: DetoxWindow?,
+        todayDateKey: String = ""
     ): ScrollDecision {
         val platform = SupportedPlatform.fromPackageName(snapshot.packageName)
             ?: return ScrollDecision.Ignore
@@ -172,13 +173,16 @@ class ScrollDetectionEngine(
         val bypassActive = nowMs < preferences.temporaryBypassUntilMs
         val blockingEnabled = preferences.isBlockingEnabled(platform) && !bypassActive
 
-        // Policy priority: Freeze > Focus Session > Detox Window > Daily Cap Hard Stop
+        // Policy priority: Freeze > Focus Session > Tomorrow Lock > Detox Window > Daily Cap Hard Stop
         if (blockingEnabled) {
             if (nowMs < preferences.freezeUntilMs) {
                 return ScrollDecision.Block(platform, BlockReason.FREEZE_ACTIVE)
             }
             if (nowMs < preferences.activeFocusUntilMs) {
                 return ScrollDecision.Block(platform, BlockReason.FOCUS_SESSION)
+            }
+            if (todayDateKey.isNotBlank() && preferences.isDateLocked(todayDateKey)) {
+                return ScrollDecision.Block(platform, BlockReason.TOMORROW_LOCK)
             }
             if (activeDetoxWindow != null) {
                 return ScrollDecision.Block(platform, BlockReason.DETOX_WINDOW)

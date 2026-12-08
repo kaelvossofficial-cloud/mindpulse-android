@@ -38,6 +38,9 @@ class UserPreferencesStore @Inject constructor(
         val SPEED_BUMP_INTERVAL = intPreferencesKey("speed_bump_interval")
         val FLOATING_PILL_ENABLED = booleanPreferencesKey("floating_pill_enabled")
         val PILL_HIDDEN_UNTIL_MS = longPreferencesKey("pill_hidden_until_ms")
+        val PILL_REMINDERS_ENABLED = booleanPreferencesKey("pill_reminders_enabled")
+        val TOMORROW_LOCK_DATE_KEY = stringPreferencesKey("tomorrow_lock_date_key")
+        val URGE_RESETS_COMPLETED = intPreferencesKey("urge_resets_completed")
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val FREEZE_UNTIL_MS = longPreferencesKey("freeze_until_ms")
         val TEMPORARY_BYPASS_UNTIL_MS = longPreferencesKey("temporary_bypass_until_ms")
@@ -130,6 +133,25 @@ class UserPreferencesStore @Inject constructor(
         }
     }
 
+    suspend fun setPillRemindersEnabled(enabled: Boolean) {
+        context.mindPulseDataStore.edit { prefs ->
+            prefs[Keys.PILL_REMINDERS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setTomorrowLockDateKey(dateKey: String) {
+        context.mindPulseDataStore.edit { prefs ->
+            prefs[Keys.TOMORROW_LOCK_DATE_KEY] = dateKey
+        }
+    }
+
+    suspend fun incrementUrgeResetsCompleted() {
+        context.mindPulseDataStore.edit { prefs ->
+            val current = prefs[Keys.URGE_RESETS_COMPLETED] ?: 0
+            prefs[Keys.URGE_RESETS_COMPLETED] = current + 1
+        }
+    }
+
     suspend fun setThemePreference(theme: ThemePreference) {
         context.mindPulseDataStore.edit { prefs ->
             prefs[Keys.THEME_PREFERENCE] = theme.name
@@ -201,6 +223,9 @@ class UserPreferencesStore @Inject constructor(
         speedBumpInterval = prefs[Keys.SPEED_BUMP_INTERVAL] ?: 15,
         floatingPillEnabled = prefs[Keys.FLOATING_PILL_ENABLED] ?: true,
         pillHiddenUntilMs = prefs[Keys.PILL_HIDDEN_UNTIL_MS] ?: 0L,
+        pillRemindersEnabled = prefs[Keys.PILL_REMINDERS_ENABLED] ?: true,
+        tomorrowLockDateKey = prefs[Keys.TOMORROW_LOCK_DATE_KEY] ?: "",
+        urgeResetsCompleted = prefs[Keys.URGE_RESETS_COMPLETED] ?: 0,
         themePreference = ThemePreference.fromName(prefs[Keys.THEME_PREFERENCE]),
         freezeUntilMs = prefs[Keys.FREEZE_UNTIL_MS] ?: 0L,
         temporaryBypassUntilMs = prefs[Keys.TEMPORARY_BYPASS_UNTIL_MS] ?: 0L,

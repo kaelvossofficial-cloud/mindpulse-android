@@ -16,6 +16,10 @@ enum class BlockReason(
         headline = "Deep Focus Timer Active",
         subtitle = "Short-form feeds stay locked until your focus session ends."
     ),
+    TOMORROW_LOCK(
+        headline = "Tomorrow Lock Active",
+        subtitle = "You committed to a reel-free day today."
+    ),
     DETOX_WINDOW(
         headline = "Scheduled Detox Window",
         subtitle = "Short-form feeds pause automatically during this schedule."

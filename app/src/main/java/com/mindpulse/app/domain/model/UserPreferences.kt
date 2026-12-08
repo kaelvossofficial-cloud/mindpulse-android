@@ -48,6 +48,9 @@ data class UserPreferences(
     val speedBumpInterval: Int = 15,
     val floatingPillEnabled: Boolean = true,
     val pillHiddenUntilMs: Long = 0L,
+    val pillRemindersEnabled: Boolean = true,
+    val tomorrowLockDateKey: String = "",
+    val urgeResetsCompleted: Int = 0,
     val themePreference: ThemePreference = ThemePreference.LIGHT,
     val freezeUntilMs: Long = 0L,
     val temporaryBypassUntilMs: Long = 0L,
@@ -66,6 +69,9 @@ data class UserPreferences(
     val blockSnapchat: Boolean = true
 ) {
     fun isPillVisibleAt(nowMs: Long): Boolean = floatingPillEnabled && nowMs >= pillHiddenUntilMs
+
+    fun isDateLocked(dateKey: String): Boolean =
+        tomorrowLockDateKey.isNotBlank() && tomorrowLockDateKey == dateKey
 
     fun isTrackingEnabled(platform: SupportedPlatform): Boolean = when (platform) {
         SupportedPlatform.INSTAGRAM -> trackInstagram

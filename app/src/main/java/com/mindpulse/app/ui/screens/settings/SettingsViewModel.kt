@@ -136,7 +136,12 @@ class SettingsViewModel @Inject constructor(
                 userAvatarId = prefs.avatarId,
                 inviteCode = prefs.inviteCode,
                 friends = current.friends,
-                platformLabel = "Preview Mode"
+                platformLabel = "Preview Mode",
+                todaySummary = current.todaySummary,
+                streakDays = current.streakDays,
+                focusScore = current.focusScore,
+                tomorrowLocked = prefs.tomorrowLockDateKey == LocalDate.now().plusDays(1).toString(),
+                freezeActive = System.currentTimeMillis() < prefs.freezeUntilMs
             ),
             durationMs = 12_000L
         )
