@@ -39,6 +39,8 @@ interface MindPulseRepository {
     suspend fun setStrictModeEnabled(enabled: Boolean)
     suspend fun setSpeedBumpInterval(interval: Int)
     suspend fun setFloatingPillEnabled(enabled: Boolean)
+    suspend fun snoozeFloatingPill(durationHours: Int)
+    suspend fun resumeFloatingPill()
     suspend fun setThemePreference(theme: ThemePreference)
     suspend fun setDetectionSensitivity(sensitivity: DetectionSensitivity)
     suspend fun setCountFirstReelOnOpen(enabled: Boolean)

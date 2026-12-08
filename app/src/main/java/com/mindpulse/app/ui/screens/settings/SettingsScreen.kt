@@ -495,7 +495,11 @@ fun SettingsScreen(
                         if (!viewModel.testFloatingPill()) {
                             onOpenPermissions()
                         } else {
-                            Toast.makeText(context, "Floating pill active for 10s", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                "Floating pill active (12s) — tap for competition, hold to hide",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     },
                     modifier = Modifier
@@ -503,7 +507,7 @@ fun SettingsScreen(
                         .height(48.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Test Pill (10s)")
+                    Text("Test Pill (12s)")
                 }
                 Button(
                     onClick = {

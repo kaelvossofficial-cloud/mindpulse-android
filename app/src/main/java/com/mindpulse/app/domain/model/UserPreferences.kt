@@ -47,6 +47,7 @@ data class UserPreferences(
     val strictModeEnabled: Boolean = false,
     val speedBumpInterval: Int = 15,
     val floatingPillEnabled: Boolean = true,
+    val pillHiddenUntilMs: Long = 0L,
     val themePreference: ThemePreference = ThemePreference.LIGHT,
     val freezeUntilMs: Long = 0L,
     val temporaryBypassUntilMs: Long = 0L,
@@ -64,6 +65,8 @@ data class UserPreferences(
     val trackSnapchat: Boolean = true,
     val blockSnapchat: Boolean = true
 ) {
+    fun isPillVisibleAt(nowMs: Long): Boolean = floatingPillEnabled && nowMs >= pillHiddenUntilMs
+
     fun isTrackingEnabled(platform: SupportedPlatform): Boolean = when (platform) {
         SupportedPlatform.INSTAGRAM -> trackInstagram
         SupportedPlatform.YOUTUBE -> trackYoutube

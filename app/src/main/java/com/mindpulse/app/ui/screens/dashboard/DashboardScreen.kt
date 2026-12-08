@@ -287,7 +287,7 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Floating Counter Pill Quick Toggle + Test Pill Action
+                // Floating Counter Pill Quick Toggle + Snooze Status + Interactive Test Pill Action
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -296,6 +296,7 @@ fun DashboardScreen(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val isPillSnoozed = state.preferences.floatingPillEnabled && state.pillHiddenRemainingSeconds > 0L
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,13 +309,13 @@ fun DashboardScreen(
                                 color = colors.inkPrimary
                             )
                             Text(
-                                text = if (state.permissions.overlayEnabled) {
-                                    "Edge-snapping HUD over Reels & Shorts"
-                                } else {
-                                    "Overlay permission required in Setup"
+                                text = when {
+                                    !state.permissions.overlayEnabled -> "Overlay permission required in Setup"
+                                    isPillSnoozed -> "Hidden for ${formatHoursMinutes(state.pillHiddenRemainingSeconds)} • Still counting"
+                                    else -> "Tap for competition • Hold to hide 1h / 24h"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkSecondary
+                                color = if (isPillSnoozed) colors.strained else colors.inkSecondary
                             )
                         }
                         Switch(
@@ -331,28 +332,55 @@ fun DashboardScreen(
                     }
 
                     if (state.preferences.floatingPillEnabled) {
-                        OutlinedButton(
-                            onClick = {
-                                if (!viewModel.previewFloatingPill()) {
-                                    onOpenPermissions()
-                                } else {
+                        if (isPillSnoozed) {
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.resumeFloatingPill()
                                     Toast.makeText(
                                         context,
-                                        "Floating pill active for 10s — drag to test edge snap",
+                                        "Floating pill resumed for Reels & Shorts",
                                         Toast.LENGTH_SHORT
                                     ).show()
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = "Test Floating Pill HUD",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.cobalt
-                            )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.cobalt,
+                                    contentColor = colors.card
+                                )
+                            ) {
+                                Text(
+                                    text = "Show Pill Now",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!viewModel.previewFloatingPill()) {
+                                        onOpenPermissions()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Floating pill active (12s) — tap for competition, hold to hide",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    text = "Test Floating Pill HUD",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.cobalt
+                                )
+                            }
                         }
                     }
                 }
@@ -636,5 +664,16 @@ private fun MetricColumn(
             style = MaterialTheme.typography.labelSmall,
             color = colors.inkSecondary
         )
+    }
+}
+
+private fun formatHoursMinutes(seconds: Long): String {
+    val totalMinutes = ((seconds + 59L) / 60L).coerceAtLeast(1L)
+    val hours = totalMinutes / 60L
+    val mins = totalMinutes % 60L
+    return when {
+        hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+        hours > 0 -> "${hours}h"
+        else -> "${mins}m"
     }
 }

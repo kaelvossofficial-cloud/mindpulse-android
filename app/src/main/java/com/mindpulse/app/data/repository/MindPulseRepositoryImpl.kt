@@ -215,6 +215,19 @@ class MindPulseRepositoryImpl @Inject constructor(
 
     override suspend fun setFloatingPillEnabled(enabled: Boolean) {
         preferencesStore.setFloatingPillEnabled(enabled)
+        if (enabled) {
+            preferencesStore.setPillHiddenUntilMs(0L)
+        }
+    }
+
+    override suspend fun snoozeFloatingPill(durationHours: Int) {
+        val clampedHours = durationHours.coerceIn(1, 24)
+        val untilMs = System.currentTimeMillis() + clampedHours * 3_600_000L
+        preferencesStore.setPillHiddenUntilMs(untilMs)
+    }
+
+    override suspend fun resumeFloatingPill() {
+        preferencesStore.setPillHiddenUntilMs(0L)
     }
 
     override suspend fun setThemePreference(theme: ThemePreference) {

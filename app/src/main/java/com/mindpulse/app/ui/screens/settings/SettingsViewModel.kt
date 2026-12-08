@@ -18,6 +18,7 @@ import com.mindpulse.app.service.EngineDiagnostics
 import com.mindpulse.app.service.EngineDiagnosticsBus
 import com.mindpulse.app.service.FloatingOverlayManager
 import com.mindpulse.app.service.PermissionStatusChecker
+import com.mindpulse.app.service.PillHudData
 import com.mindpulse.app.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,6 +36,7 @@ data class SettingsUiState(
     val streakDays: Int = 1,
     val focusScore: Int = 100,
     val watchTimeFormatted: String = "0s",
+    val friends: List<FriendRival> = emptyList(),
     val primaryRival: FriendRival? = null,
     val diagnostics: EngineDiagnostics = EngineDiagnostics(),
     val accessibilityGranted: Boolean = false,
@@ -53,7 +55,7 @@ class SettingsViewModel @Inject constructor(
         val prefs: UserPreferences,
         val summary: DailySummary,
         val streak: Int,
-        val rival: FriendRival?,
+        val friends: List<FriendRival>,
         val events: List<ScrollEvent>,
         val sessions: List<FocusSession>
     )
@@ -62,14 +64,14 @@ class SettingsViewModel @Inject constructor(
         repository.userPreferences,
         repository.todaySummary,
         repository.streakDays,
-        repository.primaryRival,
+        repository.friends,
         combine(repository.todayEvents, repository.completedFocusSessions) { e, s -> e to s }
-    ) { prefs, summary, streak, rival, eventsAndSessions ->
+    ) { prefs, summary, streak, friends, eventsAndSessions ->
         SettingsDataBundle(
             prefs = prefs,
             summary = summary,
             streak = streak,
-            rival = rival,
+            friends = friends,
             events = eventsAndSessions.first,
             sessions = eventsAndSessions.second
         )
@@ -92,6 +94,7 @@ class SettingsViewModel @Inject constructor(
             MetricsCalculator.estimateWatchTimeSeconds(bundle.summary.totalCount)
         )
         val perms = PermissionStatusChecker.inspect(context)
+        val primary = bundle.friends.firstOrNull { it.isPrimaryRival } ?: bundle.friends.firstOrNull()
 
         SettingsUiState(
             preferences = bundle.prefs,
@@ -99,7 +102,8 @@ class SettingsViewModel @Inject constructor(
             streakDays = bundle.streak,
             focusScore = focusScore,
             watchTimeFormatted = watchTime,
-            primaryRival = bundle.rival,
+            friends = bundle.friends,
+            primaryRival = primary,
             diagnostics = diag,
             accessibilityGranted = perms.accessibilityEnabled,
             overlayGranted = perms.overlayEnabled
@@ -122,11 +126,19 @@ class SettingsViewModel @Inject constructor(
         val perms = PermissionStatusChecker.inspect(context)
         if (!perms.overlayEnabled) return false
         val current = uiState.value
+        val prefs = current.preferences
         overlayManager.showTestPill(
-            count = current.todaySummary.totalCount,
-            limit = current.preferences.dailyLimit,
-            state = current.todaySummary.neuroState,
-            durationMs = 10_000L
+            data = PillHudData(
+                todayCount = current.todaySummary.totalCount,
+                dailyLimit = prefs.dailyLimit,
+                neuroState = current.todaySummary.neuroState,
+                displayName = prefs.displayName,
+                userAvatarId = prefs.avatarId,
+                inviteCode = prefs.inviteCode,
+                friends = current.friends,
+                platformLabel = "Preview Mode"
+            ),
+            durationMs = 12_000L
         )
         return true
     }

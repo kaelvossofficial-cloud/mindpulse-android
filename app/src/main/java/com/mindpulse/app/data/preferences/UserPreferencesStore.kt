@@ -37,6 +37,7 @@ class UserPreferencesStore @Inject constructor(
         val STRICT_MODE_ENABLED = booleanPreferencesKey("strict_mode_enabled")
         val SPEED_BUMP_INTERVAL = intPreferencesKey("speed_bump_interval")
         val FLOATING_PILL_ENABLED = booleanPreferencesKey("floating_pill_enabled")
+        val PILL_HIDDEN_UNTIL_MS = longPreferencesKey("pill_hidden_until_ms")
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val FREEZE_UNTIL_MS = longPreferencesKey("freeze_until_ms")
         val TEMPORARY_BYPASS_UNTIL_MS = longPreferencesKey("temporary_bypass_until_ms")
@@ -117,6 +118,15 @@ class UserPreferencesStore @Inject constructor(
     suspend fun setFloatingPillEnabled(enabled: Boolean) {
         context.mindPulseDataStore.edit { prefs ->
             prefs[Keys.FLOATING_PILL_ENABLED] = enabled
+            if (enabled) {
+                prefs[Keys.PILL_HIDDEN_UNTIL_MS] = 0L
+            }
+        }
+    }
+
+    suspend fun setPillHiddenUntilMs(timestampMs: Long) {
+        context.mindPulseDataStore.edit { prefs ->
+            prefs[Keys.PILL_HIDDEN_UNTIL_MS] = timestampMs
         }
     }
 
@@ -190,6 +200,7 @@ class UserPreferencesStore @Inject constructor(
         strictModeEnabled = prefs[Keys.STRICT_MODE_ENABLED] ?: false,
         speedBumpInterval = prefs[Keys.SPEED_BUMP_INTERVAL] ?: 15,
         floatingPillEnabled = prefs[Keys.FLOATING_PILL_ENABLED] ?: true,
+        pillHiddenUntilMs = prefs[Keys.PILL_HIDDEN_UNTIL_MS] ?: 0L,
         themePreference = ThemePreference.fromName(prefs[Keys.THEME_PREFERENCE]),
         freezeUntilMs = prefs[Keys.FREEZE_UNTIL_MS] ?: 0L,
         temporaryBypassUntilMs = prefs[Keys.TEMPORARY_BYPASS_UNTIL_MS] ?: 0L,
