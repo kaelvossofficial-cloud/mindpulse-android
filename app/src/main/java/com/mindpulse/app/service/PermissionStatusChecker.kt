@@ -14,7 +14,7 @@ data class PermissionSnapshot(
     val batteryOptimizationIgnored: Boolean = false
 ) {
     val allCoreGranted: Boolean
-        get() = accessibilityEnabled && overlayEnabled
+        get() = accessibilityEnabled
 }
 
 object PermissionStatusChecker {

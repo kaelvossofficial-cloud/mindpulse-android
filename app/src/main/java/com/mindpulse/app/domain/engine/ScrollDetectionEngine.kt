@@ -19,7 +19,11 @@ data class SurfaceSnapshot(
     val viewIds: List<String> = emptyList(),
     val contentHints: List<String> = emptyList(),
     val selectedTabLabel: String = "",
+    val isHomeFeedTabSelected: Boolean = false,
+    val isObstructedBySheet: Boolean = false,
     val hasFullScreenVerticalFeed: Boolean = false,
+    val hasRightRailActionStack: Boolean = false,
+    val isEmptyFrame: Boolean = false,
     val isFeedScrollSource: Boolean = false,
     val screenHeightPx: Int = 2200,
     val fromIndex: Int = -1,
@@ -37,12 +41,12 @@ data class SurfaceSnapshot(
 
 class ScrollDetectionEngine(
     private val entryCooldownResetMs: Long = DEFAULT_ENTRY_RESET_MS,
-    private val postScrollContentWindowMs: Long = DEFAULT_POST_SCROLL_CONTENT_WINDOW_MS,
     private val sessionGapResetMs: Long = DEFAULT_SESSION_GAP_MS
 ) {
     private val inActiveFeedByPlatform = mutableMapOf<SupportedPlatform, Boolean>()
     private val lastSurfaceSeenAtByPlatform = mutableMapOf<SupportedPlatform, Long>()
     private val lastCountTimestampByPlatform = mutableMapOf<SupportedPlatform, Long>()
+    private val countedEntryByPlatform = mutableMapOf<SupportedPlatform, Boolean>()
 
     private val lastSettledIndexByPlatform = mutableMapOf<SupportedPlatform, Int>()
     private val previousSettledIndexByPlatform = mutableMapOf<SupportedPlatform, Pair<Int, Long>>()
@@ -52,103 +56,44 @@ class ScrollDetectionEngine(
     private val lastDeltaEventAtByPlatform = mutableMapOf<SupportedPlatform, Long>()
     private val lastScrollYByPlatform = mutableMapOf<SupportedPlatform, Int>()
 
-    private val lastFeedScrollAtByPlatform = mutableMapOf<SupportedPlatform, Long>()
-    private val countedCurrentScrollByPlatform = mutableMapOf<SupportedPlatform, Boolean>()
     private val lastClipIdentityByPlatform = mutableMapOf<SupportedPlatform, String>()
+    private val recentFingerprintsByPlatform = mutableMapOf<SupportedPlatform, ArrayDeque<String>>()
+    private val pendingFingerprintByPlatform = mutableMapOf<SupportedPlatform, Pair<String, Int>>()
 
     private var lastActivePlatform: SupportedPlatform? = null
     private var lastConsecutiveTimestampMs: Long = 0L
     private var consecutiveReelsCount: Int = 0
 
-    fun isShortFormSurface(platform: SupportedPlatform, snapshot: SurfaceSnapshot): Boolean {
-        val lowerViewIds = snapshot.viewIds.mapNotNull {
-            it.trim().lowercase().takeIf { s -> s.isNotEmpty() }
-        }
-        val lowerClass = snapshot.className.trim().lowercase()
-        val structuralTokens = buildList {
-            if (lowerClass.isNotEmpty()) add(lowerClass)
-            addAll(lowerViewIds)
-        }
-        val lowerHints = snapshot.contentHints.mapNotNull {
-            it.trim().lowercase().takeIf { s -> s.isNotEmpty() }
-        }
-        val selectedTab = snapshot.selectedTabLabel.trim().lowercase()
+    var lastDetectedSurface: DetectedSurface = DetectedSurface.NONE
+        private set
 
-        if (structuralTokens.isEmpty() && lowerHints.isEmpty() && selectedTab.isEmpty()) {
-            return false
-        }
+    var lastIncrementReason: IncrementReason = IncrementReason.NONE
+        private set
 
-        // Reject known non-feed screens structurally (DMs, search boxes, camera, comments)
-        if (structuralTokens.any { token -> platform.excludedTokens.any { excluded -> token.contains(excluded) } }) {
-            return false
-        }
+    fun detectSurface(platform: SupportedPlatform, snapshot: SurfaceSnapshot): DetectedSurface =
+        ShortFormClassifier.detectSurface(platform, snapshot)
 
-        if (platform == SupportedPlatform.FACEBOOK &&
-            lowerHints.any {
-                it.contains("what's on your mind") ||
-                    it.contains("whats on your mind") ||
-                    it.contains("create post")
-            }
-        ) {
-            return false
-        }
-
-        // Path 1: Strict fullscreen player/viewer view IDs (NEVER match contentHints here)
-        if (lowerViewIds.any { id -> platform.positiveTokens.any { positive -> id.contains(positive) } }) {
-            return true
-        }
-
-        // Path 2: Structural Fullscreen Fallback for obfuscated / Litho layouts
-        if (!snapshot.hasFullScreenVerticalFeed) {
-            return false
-        }
-
-        if (selectedTab.isNotEmpty()) {
-            if (NON_FEED_TABS.any { tab -> selectedTab == tab || selectedTab.contains(tab) }) {
-                return false
-            }
-            if (selectedTab.contains(platform.tabKeyword)) {
-                return true
-            }
-            return false
-        }
-
-        // Fullscreen player often hides the bottom navigation bar (selectedTab is blank)
-        return when (platform) {
-            SupportedPlatform.YOUTUBE -> {
-                lowerHints.any { it.contains("shorts") } &&
-                    countDistinctKeywords(lowerHints, listOf("remix", "subscribe", "dislike", "like", "comment")) >= 2 &&
-                    lowerHints.none { it == "home" || it == "subscriptions" }
-            }
-            SupportedPlatform.INSTAGRAM -> {
-                lowerHints.any { it.contains("reels") } &&
-                    lowerHints.any { it.contains("audio") || it.contains("original audio") } &&
-                    countDistinctKeywords(lowerHints, listOf("like", "comment", "share", "follow")) >= 2
-            }
-            SupportedPlatform.FACEBOOK -> {
-                lowerHints.any { it.contains("reels") || it.contains("create reel") || it.contains("original audio") } &&
-                    countDistinctKeywords(lowerHints, listOf("like", "comment", "share", "follow")) >= 2
-            }
-            SupportedPlatform.SNAPCHAT -> {
-                (lowerViewIds.any { it.contains("opera_page_view") } || lowerHints.any { it.contains("spotlight") }) &&
-                    countDistinctKeywords(lowerHints, listOf("spotlight", "subscribe", "favorite", "remix")) >= 1
-            }
-        }
-    }
+    fun isShortFormSurface(platform: SupportedPlatform, snapshot: SurfaceSnapshot): Boolean =
+        detectSurface(platform, snapshot) != DetectedSurface.NONE
 
     fun onLeftPlatform(platform: SupportedPlatform? = null) {
         val targets = if (platform != null) listOf(platform) else SupportedPlatform.entries
         targets.forEach { target ->
             inActiveFeedByPlatform[target] = false
+            countedEntryByPlatform.remove(target)
             lastSettledIndexByPlatform.remove(target)
             previousSettledIndexByPlatform.remove(target)
             lastWindowPairByPlatform.remove(target)
             accumulatedDeltaYByPlatform.remove(target)
             lastDeltaEventAtByPlatform.remove(target)
-            lastFeedScrollAtByPlatform.remove(target)
-            countedCurrentScrollByPlatform.remove(target)
             lastClipIdentityByPlatform.remove(target)
+            recentFingerprintsByPlatform.remove(target)
+            pendingFingerprintByPlatform.remove(target)
             lastScrollYByPlatform.remove(target)
+        }
+        if (platform == null || lastActivePlatform == platform) {
+            lastDetectedSurface = DetectedSurface.NONE
+            lastIncrementReason = IncrementReason.NONE
         }
     }
 
@@ -160,15 +105,44 @@ class ScrollDetectionEngine(
         activeDetoxWindow: DetoxWindow?,
         todayDateKey: String = ""
     ): ScrollDecision {
+        lastIncrementReason = IncrementReason.NONE
         val platform = SupportedPlatform.fromPackageName(snapshot.packageName)
-            ?: return ScrollDecision.Ignore
-
-        if (!isShortFormSurface(platform, snapshot)) {
-            inActiveFeedByPlatform[platform] = false
-            accumulatedDeltaYByPlatform.remove(platform)
-            lastFeedScrollAtByPlatform.remove(platform)
+        if (platform == null) {
+            lastDetectedSurface = DetectedSurface.NONE
             return ScrollDecision.Ignore
         }
+
+        // Preserve active session across transient empty partial window-content frames
+        if (snapshot.isEmptyFrame &&
+            snapshot.eventType == SnapshotEventType.CONTENT_CHANGED &&
+            inActiveFeedByPlatform[platform] == true
+        ) {
+            lastSurfaceSeenAtByPlatform[platform] = nowMs
+            lastDetectedSurface = ShortFormClassifier.surfaceForPlatform(platform)
+            return ScrollDecision.Allow(platform = platform, incremented = false)
+        }
+
+        // Pause counting immediately when a comment drawer, bottom sheet, or focused EditText is open
+        if (snapshot.isObstructedBySheet) {
+            return if (inActiveFeedByPlatform[platform] == true) {
+                lastSurfaceSeenAtByPlatform[platform] = nowMs
+                lastDetectedSurface = ShortFormClassifier.surfaceForPlatform(platform)
+                ScrollDecision.Allow(platform = platform, incremented = false)
+            } else {
+                lastDetectedSurface = DetectedSurface.NONE
+                ScrollDecision.Ignore
+            }
+        }
+
+        val detected = detectSurface(platform, snapshot)
+        if (detected == DetectedSurface.NONE) {
+            inActiveFeedByPlatform[platform] = false
+            accumulatedDeltaYByPlatform.remove(platform)
+            pendingFingerprintByPlatform.remove(platform)
+            lastDetectedSurface = DetectedSurface.NONE
+            return ScrollDecision.Ignore
+        }
+        lastDetectedSurface = detected
 
         val bypassActive = nowMs < preferences.temporaryBypassUntilMs
         val blockingEnabled = preferences.isBlockingEnabled(platform) && !bypassActive
@@ -202,55 +176,60 @@ class ScrollDetectionEngine(
             return ScrollDecision.Allow(platform = platform, incremented = false)
         }
 
-        val debounceMs = preferences.detectionSensitivity.debounceMs
+        // Strict >= 1200ms anti-spam cooldown so a single swipe never double-counts
+        val cooldownMs = maxOf(MIN_INCREMENT_COOLDOWN_MS, preferences.detectionSensitivity.debounceMs)
         val lastCountAt = lastCountTimestampByPlatform[platform] ?: 0L
         val elapsedSinceLastCount = if (lastCountAt == 0L) Long.MAX_VALUE else (nowMs - lastCountAt)
 
-        var shouldIncrement = false
+        var incrementReason = IncrementReason.NONE
 
         // Branch 1: Fresh surface entry clip #1 after >=15s away
         if (isFreshSurfaceEntry &&
             preferences.countFirstReelOnOpen &&
-            (lastCountAt == 0L || elapsedSinceLastCount >= debounceMs)
+            (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs)
         ) {
-            shouldIncrement = true
+            countedEntryByPlatform[platform] = true
+            incrementReason = if (snapshot.fromIndex >= 0 && snapshot.toIndex >= 0) {
+                IncrementReason.INDEX_CHANGE
+            } else {
+                IncrementReason.FINGERPRINT_CHANGE
+            }
         } else {
             when (snapshot.eventType) {
                 SnapshotEventType.WINDOW_STATE -> {
-                    // Establish baseline quietly without incrementing
                     captureBaselineIfMissing(platform, snapshot)
                 }
 
                 SnapshotEventType.SCROLLED -> {
-                    shouldIncrement = evaluateFeedScroll(
+                    incrementReason = evaluateFeedScroll(
                         platform = platform,
                         snapshot = snapshot,
                         nowMs = nowMs,
                         lastCountAt = lastCountAt,
                         elapsedSinceLastCount = elapsedSinceLastCount,
-                        debounceMs = debounceMs,
+                        cooldownMs = cooldownMs,
                         countFirstReelOnOpen = preferences.countFirstReelOnOpen
                     )
                 }
 
                 SnapshotEventType.CONTENT_CHANGED -> {
                     captureBaselineIfMissing(platform, snapshot)
-                    shouldIncrement = evaluatePostScrollContentChange(
+                    incrementReason = evaluateContentFingerprintChange(
                         platform = platform,
                         snapshot = snapshot,
-                        nowMs = nowMs,
                         lastCountAt = lastCountAt,
                         elapsedSinceLastCount = elapsedSinceLastCount,
-                        debounceMs = debounceMs
+                        cooldownMs = cooldownMs
                     )
                 }
             }
         }
 
-        if (!shouldIncrement) {
+        if (incrementReason == IncrementReason.NONE) {
             return ScrollDecision.Allow(platform = platform, incremented = false)
         }
 
+        lastIncrementReason = incrementReason
         lastCountTimestampByPlatform[platform] = nowMs
         recordBaselineSignals(platform, snapshot, nowMs)
 
@@ -281,36 +260,31 @@ class ScrollDetectionEngine(
         nowMs: Long,
         lastCountAt: Long,
         elapsedSinceLastCount: Long,
-        debounceMs: Long,
+        cooldownMs: Long,
         countFirstReelOnOpen: Boolean
-    ): Boolean {
+    ): IncrementReason {
         if (!snapshot.isFeedScrollSource) {
-            return false
+            return IncrementReason.NONE
         }
         if (abs(snapshot.scrollDeltaX) > abs(snapshot.scrollDeltaY) && abs(snapshot.scrollDeltaX) > MAX_HORIZONTAL_NOISE_PX) {
-            return false
+            return IncrementReason.NONE
         }
 
-        val prevFeedScrollAt = lastFeedScrollAtByPlatform[platform] ?: 0L
-        if (prevFeedScrollAt == 0L || (nowMs - prevFeedScrollAt) > SCROLL_GESTURE_GAP_MS) {
-            countedCurrentScrollByPlatform[platform] = false
-        }
-        lastFeedScrollAtByPlatform[platform] = nowMs
-
-        // Proof B: Adapter indices present
+        // Primary trigger: Pager / RecyclerView index change
         if (snapshot.fromIndex >= 0 && snapshot.toIndex >= 0) {
-            return evaluateAdapterIndices(
+            val indexChanged = evaluateAdapterIndices(
                 platform = platform,
                 snapshot = snapshot,
                 nowMs = nowMs,
                 lastCountAt = lastCountAt,
                 elapsedSinceLastCount = elapsedSinceLastCount,
-                debounceMs = debounceMs,
+                cooldownMs = cooldownMs,
                 countFirstReelOnOpen = countFirstReelOnOpen
             )
+            return if (indexChanged) IncrementReason.INDEX_CHANGE else IncrementReason.NONE
         }
 
-        // Proof C: Full-page vertical scroll accumulator (ONLY when indices unavailable)
+        // Fallback when adapter indices are unavailable (-1): full-screen vertical scroll threshold
         val stepDelta = computeVerticalStepDelta(platform, snapshot)
         if (snapshot.scrollY >= 0) {
             lastScrollYByPlatform[platform] = snapshot.scrollY
@@ -331,29 +305,30 @@ class ScrollDetectionEngine(
                 MIN_PAGE_SWIPE_PX,
                 (snapshot.screenHeightPx * PAGE_HEIGHT_THRESHOLD_FRACTION).toInt()
             )
-            if (newAccumulated >= pageThreshold && (lastCountAt == 0L || elapsedSinceLastCount >= debounceMs)) {
+            if (newAccumulated >= pageThreshold && (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs)) {
                 accumulatedDeltaYByPlatform[platform] = 0
-                countedCurrentScrollByPlatform[platform] = true
-                return true
+                return IncrementReason.INDEX_CHANGE
             }
-            return false
+            return IncrementReason.NONE
         }
 
-        // Proof D on SCROLLED: ONLY when indices unavailable AND stepDelta == 0
+        // Content fingerprint fallback during pager scroll if both index and scroll delta are absent
         if (snapshot.clipIdentity.isNotBlank()) {
             val lastClip = lastClipIdentityByPlatform[platform]
             if (lastClip == null) {
                 lastClipIdentityByPlatform[platform] = snapshot.clipIdentity
-                return false
+                pushRecentFingerprint(platform, snapshot.clipIdentity)
+                return IncrementReason.NONE
             }
-            if (lastClip != snapshot.clipIdentity && (lastCountAt == 0L || elapsedSinceLastCount >= debounceMs)) {
+            if (lastClip != snapshot.clipIdentity && (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs)) {
                 lastClipIdentityByPlatform[platform] = snapshot.clipIdentity
-                countedCurrentScrollByPlatform[platform] = true
-                return true
+                pushRecentFingerprint(platform, snapshot.clipIdentity)
+                pendingFingerprintByPlatform.remove(platform)
+                return IncrementReason.FINGERPRINT_CHANGE
             }
         }
 
-        return false
+        return IncrementReason.NONE
     }
 
     private fun evaluateAdapterIndices(
@@ -362,14 +337,13 @@ class ScrollDetectionEngine(
         nowMs: Long,
         lastCountAt: Long,
         elapsedSinceLastCount: Long,
-        debounceMs: Long,
+        cooldownMs: Long,
         countFirstReelOnOpen: Boolean
     ): Boolean {
         val fromIdx = snapshot.fromIndex
         val toIdx = snapshot.toIndex
-        val indexGuardMs = minOf(MIN_INDEX_GUARD_MS, debounceMs)
 
-        // Subcase B1: Settled page (fromIndex == toIndex)
+        // Settled single page (fromIndex == toIndex)
         if (fromIdx == toIdx) {
             val settled = fromIdx
             lastWindowPairByPlatform[platform] = settled to settled
@@ -377,11 +351,13 @@ class ScrollDetectionEngine(
 
             if (lastSettled == null) {
                 lastSettledIndexByPlatform[platform] = settled
-                val shouldCountInitial = lastCountAt == 0L && !countFirstReelOnOpen
-                if (shouldCountInitial) {
-                    countedCurrentScrollByPlatform[platform] = true
+                if (countedEntryByPlatform[platform] == true &&
+                    settled > 0 &&
+                    (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs)
+                ) {
+                    return true
                 }
-                return shouldCountInitial
+                return lastCountAt == 0L && !countFirstReelOnOpen
             }
 
             if (settled == lastSettled) {
@@ -394,19 +370,24 @@ class ScrollDetectionEngine(
                 return false
             }
 
-            if (lastCountAt == 0L || elapsedSinceLastCount >= indexGuardMs) {
+            if (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs) {
                 previousSettledIndexByPlatform[platform] = lastSettled to nowMs
                 lastSettledIndexByPlatform[platform] = settled
-                countedCurrentScrollByPlatform[platform] = true
                 return true
             }
             return false
         }
 
-        // Subcase B2: Mid-swipe / multi-item viewport (fromIndex != toIndex)
+        // Mid-swipe / multi-item viewport (fromIndex != toIndex)
         val lastSettled = lastSettledIndexByPlatform[platform]
         val prevWindow = lastWindowPairByPlatform[platform]
-        if (lastSettled != null && (fromIdx == lastSettled || toIdx == lastSettled)) {
+        if (lastSettled == null) {
+            // Seed origin index on first transition (e.g. (0, 1) after entry lacked indices)
+            lastSettledIndexByPlatform[platform] = fromIdx
+            lastWindowPairByPlatform[platform] = fromIdx to toIdx
+            return false
+        }
+        if (fromIdx == lastSettled || toIdx == lastSettled) {
             // Still transitioning away from or back toward settled page -> wait for final settle (k, k)
             return false
         }
@@ -418,46 +399,55 @@ class ScrollDetectionEngine(
 
         if (fromIdx != prevWindow.first &&
             toIdx != prevWindow.second &&
-            (lastCountAt == 0L || elapsedSinceLastCount >= debounceMs)
+            (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs)
         ) {
             lastWindowPairByPlatform[platform] = fromIdx to toIdx
-            countedCurrentScrollByPlatform[platform] = true
+            lastSettledIndexByPlatform[platform] = fromIdx
             return true
         }
 
         return false
     }
 
-    private fun evaluatePostScrollContentChange(
+    /**
+     * Secondary trigger for custom gesture pagers or Litho layouts that change the active clip
+     * without emitting TYPE_VIEW_SCROLLED adapter indices. Requires 2 consistent observations
+     * plus a strict 1200ms cooldown to avoid false increments on brief UI flickers.
+     */
+    private fun evaluateContentFingerprintChange(
         platform: SupportedPlatform,
         snapshot: SurfaceSnapshot,
-        nowMs: Long,
         lastCountAt: Long,
         elapsedSinceLastCount: Long,
-        debounceMs: Long
-    ): Boolean {
-        val recentScrollAt = lastFeedScrollAtByPlatform[platform] ?: 0L
-        if (recentScrollAt <= 0L || (nowMs - recentScrollAt) > postScrollContentWindowMs) {
-            return false
-        }
-        if (countedCurrentScrollByPlatform[platform] == true) {
-            return false
-        }
-        if (lastSettledIndexByPlatform[platform] != null) {
-            return false
-        }
+        cooldownMs: Long
+    ): IncrementReason {
         if (snapshot.clipIdentity.isBlank()) {
-            return false
+            return IncrementReason.NONE
         }
-        val lastClip = lastClipIdentityByPlatform[platform] ?: return false
-        if (snapshot.clipIdentity == lastClip) {
-            return false
+        val lastClip = lastClipIdentityByPlatform[platform] ?: return IncrementReason.NONE
+        val recent = recentFingerprintsByPlatform[platform]
+        if (snapshot.clipIdentity == lastClip || (recent != null && recent.contains(snapshot.clipIdentity))) {
+            pendingFingerprintByPlatform.remove(platform)
+            return IncrementReason.NONE
         }
-        if (lastCountAt == 0L || elapsedSinceLastCount >= debounceMs) {
-            countedCurrentScrollByPlatform[platform] = true
-            return true
+
+        val currentPending = pendingFingerprintByPlatform[platform]
+        val observations = if (currentPending != null && currentPending.first == snapshot.clipIdentity) {
+            currentPending.second + 1
+        } else {
+            1
         }
-        return false
+        pendingFingerprintByPlatform[platform] = snapshot.clipIdentity to observations
+
+        if (observations >= REQUIRED_FINGERPRINT_OBSERVATIONS &&
+            (lastCountAt == 0L || elapsedSinceLastCount >= cooldownMs)
+        ) {
+            pendingFingerprintByPlatform.remove(platform)
+            lastClipIdentityByPlatform[platform] = snapshot.clipIdentity
+            pushRecentFingerprint(platform, snapshot.clipIdentity)
+            return IncrementReason.FINGERPRINT_CHANGE
+        }
+        return IncrementReason.NONE
     }
 
     private fun computeVerticalStepDelta(platform: SupportedPlatform, snapshot: SurfaceSnapshot): Int {
@@ -482,6 +472,7 @@ class ScrollDetectionEngine(
         }
         if (lastClipIdentityByPlatform[platform] == null && snapshot.clipIdentity.isNotBlank()) {
             lastClipIdentityByPlatform[platform] = snapshot.clipIdentity
+            pushRecentFingerprint(platform, snapshot.clipIdentity)
         }
     }
 
@@ -501,60 +492,53 @@ class ScrollDetectionEngine(
         }
         if (snapshot.clipIdentity.isNotBlank()) {
             lastClipIdentityByPlatform[platform] = snapshot.clipIdentity
+            pushRecentFingerprint(platform, snapshot.clipIdentity)
         }
+        pendingFingerprintByPlatform.remove(platform)
         lastSurfaceSeenAtByPlatform[platform] = nowMs
     }
 
-    private fun countDistinctKeywords(hints: List<String>, keywords: List<String>): Int =
-        keywords.count { keyword -> hints.any { hint -> hint.contains(keyword) } }
+    private fun pushRecentFingerprint(platform: SupportedPlatform, fingerprint: String) {
+        if (fingerprint.isBlank()) return
+        val deque = recentFingerprintsByPlatform.getOrPut(platform) { ArrayDeque(MAX_RECENT_FINGERPRINTS) }
+        deque.remove(fingerprint)
+        while (deque.size >= MAX_RECENT_FINGERPRINTS) {
+            deque.removeFirst()
+        }
+        deque.addLast(fingerprint)
+    }
 
     fun resetSessionCounters() {
         inActiveFeedByPlatform.clear()
         lastSurfaceSeenAtByPlatform.clear()
         lastCountTimestampByPlatform.clear()
+        countedEntryByPlatform.clear()
         lastSettledIndexByPlatform.clear()
         previousSettledIndexByPlatform.clear()
         lastWindowPairByPlatform.clear()
         accumulatedDeltaYByPlatform.clear()
         lastDeltaEventAtByPlatform.clear()
         lastScrollYByPlatform.clear()
-        lastFeedScrollAtByPlatform.clear()
-        countedCurrentScrollByPlatform.clear()
         lastClipIdentityByPlatform.clear()
+        recentFingerprintsByPlatform.clear()
+        pendingFingerprintByPlatform.clear()
         lastActivePlatform = null
         lastConsecutiveTimestampMs = 0L
         consecutiveReelsCount = 0
+        lastDetectedSurface = DetectedSurface.NONE
+        lastIncrementReason = IncrementReason.NONE
     }
 
     companion object {
-        const val MIN_INDEX_GUARD_MS = 450L
+        const val MIN_INCREMENT_COOLDOWN_MS = 1_200L
         const val MIN_PAGE_SWIPE_PX = 380
         const val PAGE_HEIGHT_THRESHOLD_FRACTION = 0.35f
         const val BOUNCE_BACK_WINDOW_MS = 3_000L
         const val DELTA_ACCUMULATION_WINDOW_MS = 450L
-        const val SCROLL_GESTURE_GAP_MS = 350L
         const val MAX_HORIZONTAL_NOISE_PX = 20
         const val DEFAULT_ENTRY_RESET_MS = 15_000L
-        const val DEFAULT_POST_SCROLL_CONTENT_WINDOW_MS = 1_200L
         const val DEFAULT_SESSION_GAP_MS = 180_000L
-
-        private val NON_FEED_TABS = setOf(
-            "home",
-            "subs",
-            "subscriptions",
-            "you",
-            "library",
-            "explore",
-            "search",
-            "profile",
-            "friends",
-            "marketplace",
-            "notifications",
-            "menu",
-            "chat",
-            "map",
-            "stories",
-            "watch"
-        )
+        const val REQUIRED_FINGERPRINT_OBSERVATIONS = 2
+        const val MAX_RECENT_FINGERPRINTS = 3
     }
 }

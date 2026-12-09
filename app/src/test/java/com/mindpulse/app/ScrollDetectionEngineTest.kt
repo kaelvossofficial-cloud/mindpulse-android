@@ -1,5 +1,6 @@
 package com.mindpulse.app
 
+import com.mindpulse.app.domain.engine.DetectedSurface
 import com.mindpulse.app.domain.engine.ScrollDetectionEngine
 import com.mindpulse.app.domain.engine.SnapshotEventType
 import com.mindpulse.app.domain.engine.SurfaceSnapshot
@@ -263,17 +264,17 @@ class ScrollDetectionEngineTest {
             engine.processEvent(fbReels.copy(scrollDeltaY = 900), 1_600L, relaxedPrefs, 0, null)
         )
 
-        // 900ms later (< 1200ms relaxed debounce) -> ignored
+        // 1100ms later (< 1800ms relaxed cooldown & < 1200ms strict minimum) -> ignored
         assertEquals(
             ScrollDecision.Allow(SupportedPlatform.FACEBOOK, incremented = false),
-            engine.processEvent(fbReels.copy(scrollDeltaY = 900), 2_500L, relaxedPrefs, 1, null)
+            engine.processEvent(fbReels.copy(scrollDeltaY = 900), 2_700L, relaxedPrefs, 1, null)
         )
 
-        // Strict sensitivity (450ms) counts after debounce
+        // Strict sensitivity (>= 1200ms cooldown: 1600 -> 2850ms = 1250ms) counts after cooldown
         val strictPrefs = relaxedPrefs.copy(detectionSensitivity = DetectionSensitivity.STRICT)
         assertEquals(
             ScrollDecision.Allow(SupportedPlatform.FACEBOOK, incremented = true),
-            engine.processEvent(fbReels.copy(scrollDeltaY = 900), 2_600L, strictPrefs, 1, null)
+            engine.processEvent(fbReels.copy(scrollDeltaY = 900), 2_850L, strictPrefs, 1, null)
         )
     }
 
@@ -380,11 +381,256 @@ class ScrollDetectionEngineTest {
         )
 
         val d1 = engine.processEvent(snapSpotlight.copy(fromIndex = 0, toIndex = 0), 1_000L, prefs, 0, null)
-        val d2 = engine.processEvent(snapSpotlight.copy(fromIndex = 1, toIndex = 1), 2_000L, prefs, 1, null)
-        val d3 = engine.processEvent(snapSpotlight.copy(fromIndex = 2, toIndex = 2), 3_000L, prefs, 2, null)
+        val d2 = engine.processEvent(snapSpotlight.copy(fromIndex = 1, toIndex = 1), 2_300L, prefs, 1, null)
+        val d3 = engine.processEvent(snapSpotlight.copy(fromIndex = 2, toIndex = 2), 3_600L, prefs, 2, null)
 
         assertEquals(ScrollDecision.Allow(SupportedPlatform.SNAPCHAT, incremented = true), d1)
         assertEquals(ScrollDecision.Allow(SupportedPlatform.SNAPCHAT, incremented = true), d2)
         assertEquals(ScrollDecision.SpeedBump(SupportedPlatform.SNAPCHAT, 3), d3)
+    }
+
+    @Test
+    fun `instagram reel_viewer_root and youtube shorts with bottom nav hints detect correctly`() {
+        val engine = ScrollDetectionEngine()
+
+        val igReelRoot = SurfaceSnapshot(
+            packageName = SupportedPlatform.INSTAGRAM.packageName,
+            viewIds = listOf("com.instagram.android:id/reel_viewer_root"),
+            hasFullScreenVerticalFeed = true
+        )
+        assertEquals(
+            com.mindpulse.app.domain.engine.DetectedSurface.REELS,
+            engine.detectSurface(SupportedPlatform.INSTAGRAM, igReelRoot)
+        )
+
+        val igFallbackReels = SurfaceSnapshot(
+            packageName = SupportedPlatform.INSTAGRAM.packageName,
+            className = "androidx.viewpager2.widget.ViewPager2",
+            contentHints = listOf("Like", "Comment", "Share", "Remix"),
+            isHomeFeedTabSelected = false,
+            hasFullScreenVerticalFeed = true
+        )
+        assertEquals(
+            com.mindpulse.app.domain.engine.DetectedSurface.REELS,
+            engine.detectSurface(SupportedPlatform.INSTAGRAM, igFallbackReels)
+        )
+
+        val igHomeFeedSelected = igFallbackReels.copy(isHomeFeedTabSelected = true)
+        assertEquals(
+            com.mindpulse.app.domain.engine.DetectedSurface.NONE,
+            engine.detectSurface(SupportedPlatform.INSTAGRAM, igHomeFeedSelected)
+        )
+
+        // YouTube Shorts with bottom nav bar labels ("Home", "Subscriptions") still visible in tree
+        val ytShortsWithNavBar = SurfaceSnapshot(
+            packageName = SupportedPlatform.YOUTUBE.packageName,
+            className = "androidx.recyclerview.widget.RecyclerView",
+            contentHints = listOf("Home", "Shorts", "Subscriptions", "Like", "Dislike", "Comment", "Remix"),
+            selectedTabLabel = "shorts",
+            isHomeFeedTabSelected = false,
+            hasFullScreenVerticalFeed = true
+        )
+        assertEquals(
+            com.mindpulse.app.domain.engine.DetectedSurface.SHORTS,
+            engine.detectSurface(SupportedPlatform.YOUTUBE, ytShortsWithNavBar)
+        )
+    }
+
+    @Test
+    fun `hybrid index and fingerprint triggers pause in comments and honor 1200ms cooldown`() {
+        val engine = ScrollDetectionEngine()
+        val prefs = UserPreferences(
+            dailyLimit = 40,
+            detectionSensitivity = DetectionSensitivity.STRICT,
+            countFirstReelOnOpen = true
+        )
+
+        val customPagerShorts = SurfaceSnapshot(
+            packageName = SupportedPlatform.YOUTUBE.packageName,
+            viewIds = listOf("com.google.android.youtube:id/shorts_player"),
+            hasFullScreenVerticalFeed = true,
+            clipIdentity = "fp_video_1",
+            eventType = SnapshotEventType.WINDOW_STATE
+        )
+
+        // Entry clip #1
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.YOUTUBE, incremented = true),
+            engine.processEvent(customPagerShorts, 1_000L, prefs, 0, null)
+        )
+
+        // Fingerprint changes twice within < 1200ms cooldown -> MUST NOT double count even when stable
+        val earlyClip = customPagerShorts.copy(clipIdentity = "fp_video_2", eventType = SnapshotEventType.CONTENT_CHANGED)
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.YOUTUBE, incremented = false),
+            engine.processEvent(earlyClip, 1_600L, prefs, 1, null)
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.YOUTUBE, incremented = false),
+            engine.processEvent(earlyClip, 1_750L, prefs, 1, null)
+        )
+
+        // Stable 2-observation fingerprint change on custom gesture pager after >= 1200ms -> counts via FINGERPRINT_CHANGE
+        val settledClip = customPagerShorts.copy(clipIdentity = "fp_video_3", eventType = SnapshotEventType.CONTENT_CHANGED)
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.YOUTUBE, incremented = false),
+            engine.processEvent(settledClip, 2_300L, prefs, 1, null)
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.YOUTUBE, incremented = true),
+            engine.processEvent(settledClip, 2_450L, prefs, 1, null)
+        )
+        assertEquals(com.mindpulse.app.domain.engine.IncrementReason.FINGERPRINT_CHANGE, engine.lastIncrementReason)
+
+        // Comment drawer opens -> scrolling inside comments MUST pause counting completely
+        repeat(5) { idx ->
+            val commentScroll = customPagerShorts.copy(
+                isObstructedBySheet = true,
+                isFeedScrollSource = false,
+                fromIndex = idx,
+                toIndex = idx + 1,
+                clipIdentity = "comment_$idx",
+                eventType = SnapshotEventType.SCROLLED
+            )
+            assertEquals(
+                ScrollDecision.Allow(SupportedPlatform.YOUTUBE, incremented = false),
+                engine.processEvent(commentScroll, 4_000L + idx * 1_500L, prefs, 2, null)
+            )
+        }
+    }
+
+    @Test
+    fun `instagram reels with direct_share and collapsed sheet stub detects surface and counts 0 to 1 first swipe`() {
+        val engine = ScrollDetectionEngine()
+        val prefs = UserPreferences(dailyLimit = 40, countFirstReelOnOpen = true)
+
+        val igEntry = SurfaceSnapshot(
+            packageName = SupportedPlatform.INSTAGRAM.packageName,
+            className = "androidx.viewpager2.widget.ViewPager2",
+            viewIds = listOf(
+                "com.instagram.android:id/clips_viewer_view_pager",
+                "com.instagram.android:id/direct_share_button",
+                "com.instagram.android:id/bottom_sheet_container"
+            ),
+            contentHints = listOf("Like", "Comment", "Share", "@creator_ig"),
+            isObstructedBySheet = false,
+            hasFullScreenVerticalFeed = true,
+            fromIndex = -1,
+            toIndex = -1,
+            clipIdentity = "fp_ig_1",
+            eventType = SnapshotEventType.WINDOW_STATE
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.INSTAGRAM, incremented = true),
+            engine.processEvent(igEntry, 1_000L, prefs, 0, null)
+        )
+
+        val midSwipe = igEntry.copy(
+            isFeedScrollSource = true,
+            fromIndex = 0,
+            toIndex = 1,
+            eventType = SnapshotEventType.SCROLLED
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.INSTAGRAM, incremented = false),
+            engine.processEvent(midSwipe, 2_600L, prefs, 1, null)
+        )
+
+        val settledNext = igEntry.copy(
+            isFeedScrollSource = true,
+            fromIndex = 1,
+            toIndex = 1,
+            clipIdentity = "fp_ig_2",
+            eventType = SnapshotEventType.SCROLLED
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.INSTAGRAM, incremented = true),
+            engine.processEvent(settledNext, 2_900L, prefs, 1, null)
+        )
+    }
+
+    @Test
+    fun `facebook litho reels without explicit view ids detects via right rail stack and increments on 2-step stable fingerprint`() {
+        val engine = ScrollDetectionEngine()
+        val prefs = UserPreferences(dailyLimit = 40, countFirstReelOnOpen = true)
+
+        val fbEntry = SurfaceSnapshot(
+            packageName = SupportedPlatform.FACEBOOK.packageName,
+            className = "com.facebook.litho.ComponentHost",
+            viewIds = emptyList(),
+            contentHints = listOf("Follow", "Original audio"),
+            hasFullScreenVerticalFeed = true,
+            hasRightRailActionStack = true,
+            clipIdentity = "fb_clip_a",
+            eventType = SnapshotEventType.WINDOW_STATE
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.FACEBOOK, incremented = true),
+            engine.processEvent(fbEntry, 1_000L, prefs, 0, null)
+        )
+
+        // Single transient flicker should not increment
+        val transientFlicker = fbEntry.copy(
+            clipIdentity = "fb_clip_flicker",
+            eventType = SnapshotEventType.CONTENT_CHANGED
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.FACEBOOK, incremented = false),
+            engine.processEvent(transientFlicker, 2_500L, prefs, 1, null)
+        )
+
+        // New stable fingerprint requires 2 consecutive observations
+        val nextClipFirstSeen = fbEntry.copy(
+            clipIdentity = "fb_clip_b",
+            eventType = SnapshotEventType.CONTENT_CHANGED
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.FACEBOOK, incremented = false),
+            engine.processEvent(nextClipFirstSeen, 2_800L, prefs, 1, null)
+        )
+
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.FACEBOOK, incremented = true),
+            engine.processEvent(nextClipFirstSeen, 3_000L, prefs, 1, null)
+        )
+    }
+
+    @Test
+    fun `empty partial content changed frames preserve active reels session without dropping surface or double counting`() {
+        val engine = ScrollDetectionEngine()
+        val prefs = UserPreferences(dailyLimit = 40, countFirstReelOnOpen = true)
+
+        val igEntry = SurfaceSnapshot(
+            packageName = SupportedPlatform.INSTAGRAM.packageName,
+            className = "androidx.viewpager2.widget.ViewPager2",
+            viewIds = listOf("com.instagram.android:id/clips_viewer_view_pager"),
+            hasFullScreenVerticalFeed = true,
+            clipIdentity = "ig_a",
+            eventType = SnapshotEventType.WINDOW_STATE
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.INSTAGRAM, incremented = true),
+            engine.processEvent(igEntry, 1_000L, prefs, 0, null)
+        )
+
+        val emptyPartialFrame = SurfaceSnapshot(
+            packageName = SupportedPlatform.INSTAGRAM.packageName,
+            viewIds = emptyList(),
+            hasFullScreenVerticalFeed = false,
+            isEmptyFrame = true,
+            eventType = SnapshotEventType.CONTENT_CHANGED
+        )
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.INSTAGRAM, incremented = false),
+            engine.processEvent(emptyPartialFrame, 1_400L, prefs, 1, null)
+        )
+        assertEquals(DetectedSurface.REELS, engine.lastDetectedSurface)
+
+        // Returning content on same reel does not re-trigger fresh-entry count
+        val resumedSameReel = igEntry.copy(eventType = SnapshotEventType.CONTENT_CHANGED)
+        assertEquals(
+            ScrollDecision.Allow(SupportedPlatform.INSTAGRAM, incremented = false),
+            engine.processEvent(resumedSameReel, 3_000L, prefs, 1, null)
+        )
     }
 }

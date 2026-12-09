@@ -1,16 +1,21 @@
 package com.mindpulse.app.service
 
 import android.accessibilityservice.AccessibilityService
-import android.graphics.Rect
+import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import com.mindpulse.app.data.preferences.DailyCountPrefsStore
 import com.mindpulse.app.data.repository.MindPulseRepository
+import com.mindpulse.app.domain.engine.DetectedSurface
 import com.mindpulse.app.domain.engine.EngagementEngine
+import com.mindpulse.app.domain.engine.IncrementReason
 import com.mindpulse.app.domain.engine.MetricsCalculator
 import com.mindpulse.app.domain.engine.ScrollDetectionEngine
-import com.mindpulse.app.domain.engine.SnapshotEventType
-import com.mindpulse.app.domain.engine.SurfaceSnapshot
 import com.mindpulse.app.domain.model.BlockReason
 import com.mindpulse.app.domain.model.DailySummary
 import com.mindpulse.app.domain.model.DetoxWindow
@@ -25,9 +30,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import java.time.LocalDate
 import java.time.LocalTime
-import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,16 +46,19 @@ interface ScrollServiceEntryPoint {
     fun repository(): MindPulseRepository
     fun overlayManager(): FloatingOverlayManager
     fun diagnosticsBus(): EngineDiagnosticsBus
+    fun dailyCountPrefsStore(): DailyCountPrefsStore
 }
 
 class ScrollMonitorService : AccessibilityService() {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val detectionEngine = ScrollDetectionEngine()
 
     private lateinit var repository: MindPulseRepository
     private lateinit var overlayManager: FloatingOverlayManager
     private lateinit var diagnosticsBus: EngineDiagnosticsBus
+    private lateinit var dailyCountPrefsStore: DailyCountPrefsStore
 
     @Volatile
     private var latestPreferences: UserPreferences = UserPreferences()
@@ -80,6 +86,24 @@ class ScrollMonitorService : AccessibilityService() {
     private var lastBlockLaunchMs: Long = 0L
     private var watchdogJob: Job? = null
 
+    private var pendingExitPlatform: SupportedPlatform? = null
+    private var pendingExitPkg: String = ""
+    private var exitDebounceScheduled: Boolean = false
+
+    private var lastLoggedSignature: String = ""
+
+    private val exitDebounceRunnable = Runnable {
+        exitDebounceScheduled = false
+        val exitedPlatform = pendingExitPlatform
+        val exitedPkg = pendingExitPkg
+        pendingExitPlatform = null
+        stopForegroundWatchdog()
+        detectionEngine.onLeftPlatform(exitedPlatform)
+        if (exitedPkg.isNotEmpty()) {
+            logDetectorState(exitedPkg, DetectedSurface.NONE, "HIDDEN", IncrementReason.NONE)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         val entryPoint = EntryPointAccessors.fromApplication(
@@ -89,7 +113,15 @@ class ScrollMonitorService : AccessibilityService() {
         repository = entryPoint.repository()
         overlayManager = entryPoint.overlayManager()
         diagnosticsBus = entryPoint.diagnosticsBus()
+        dailyCountPrefsStore = entryPoint.dailyCountPrefsStore()
+
+        val initialDateKey = LocalDate.now().toString()
+        lastSyncedDateKey = initialDateKey
+        optimisticCount.set(dailyCountPrefsStore.getTotalCount(initialDateKey))
+
+        overlayManager.attachAccessibilityServiceContext(this)
         diagnosticsBus.setConnected(true)
+        Log.d(TAG, "pkg=${packageName} surface=NONE overlay=HIDDEN reason=SERVICE_CONNECTED count=${optimisticCount.get()}")
 
         serviceScope.launch {
             repository.userPreferences.collectLatest { prefs ->
@@ -103,12 +135,18 @@ class ScrollMonitorService : AccessibilityService() {
         serviceScope.launch {
             repository.todaySummary.collectLatest { summary ->
                 latestSummary = summary
+                val persistedTotal = dailyCountPrefsStore.getTotalCount(summary.dateKey)
+                val targetTotal = maxOf(summary.totalCount, persistedTotal)
                 if (summary.dateKey != lastSyncedDateKey) {
                     lastSyncedDateKey = summary.dateKey
-                    optimisticCount.set(summary.totalCount)
+                    optimisticCount.set(targetTotal)
                 } else {
                     optimisticCount.updateAndGet { current ->
-                        if (summary.totalCount == 0 && current > 0) 0 else maxOf(current, summary.totalCount)
+                        if (summary.totalCount == 0 && persistedTotal == 0 && current > 0) {
+                            0
+                        } else {
+                            maxOf(current, targetTotal)
+                        }
                     }
                 }
             }
@@ -152,179 +190,241 @@ class ScrollMonitorService : AccessibilityService() {
             }
             val clsName = event.className?.toString().orEmpty()
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && clsName.contains("Activity")) {
+                cancelExitDebounce()
                 overlayManager.hideLivePillOnly()
                 stopForegroundWatchdog()
                 detectionEngine.onLeftPlatform()
+                logDetectorState(eventPkg, DetectedSurface.NONE, "HIDDEN", IncrementReason.NONE)
             }
             return
         }
 
-        val activeRootNode = runCatching { rootInActiveWindow }.getOrNull()
-        val activeRootPkg = activeRootNode?.packageName?.toString()
+        val (activeRootNode, extraRootsToRecycle) = resolveActiveAppRoot(eventPkg)
+        try {
+            val activeRootPkg = activeRootNode?.packageName?.toString()
 
-        if (eventPkg in IGNORED_SYSTEM_PACKAGES) {
-            if (activeRootPkg != null &&
-                activeRootPkg !in IGNORED_SYSTEM_PACKAGES &&
-                activeRootPkg != applicationContext.packageName &&
-                SupportedPlatform.fromPackageName(activeRootPkg) == null &&
-                !overlayManager.isPopupVisible()
-            ) {
-                overlayManager.dismissLiveOverlays()
-                stopForegroundWatchdog()
-                detectionEngine.onLeftPlatform()
+            if (eventPkg in IGNORED_SYSTEM_PACKAGES) {
+                if (activeRootPkg != null &&
+                    activeRootPkg !in IGNORED_SYSTEM_PACKAGES &&
+                    activeRootPkg != applicationContext.packageName &&
+                    SupportedPlatform.fromPackageName(activeRootPkg) == null &&
+                    !overlayManager.isPopupVisible()
+                ) {
+                    cancelExitDebounce()
+                    overlayManager.dismissLiveOverlays()
+                    stopForegroundWatchdog()
+                    detectionEngine.onLeftPlatform()
+                    logDetectorState(activeRootPkg, DetectedSurface.NONE, "HIDDEN", IncrementReason.NONE)
+                }
+                return
             }
-            return
-        }
 
-        val effectivePkg = if (activeRootPkg != null && activeRootPkg !in IGNORED_SYSTEM_PACKAGES) {
-            activeRootPkg
-        } else {
-            eventPkg
-        }
-
-        if (effectivePkg == applicationContext.packageName) {
-            return
-        }
-
-        val platform = SupportedPlatform.fromPackageName(effectivePkg)
-        if (platform == null) {
-            if (!overlayManager.isPopupVisible()) {
-                overlayManager.dismissLiveOverlays()
-                stopForegroundWatchdog()
-                detectionEngine.onLeftPlatform()
-                diagnosticsBus.recordEvent(
-                    packageName = effectivePkg,
-                    platformLabel = "Other App",
-                    inShortFormFeed = false,
-                    decisionSummary = "Outside target apps",
-                    incremented = false
-                )
+            val effectivePkg = if (activeRootPkg != null && activeRootPkg !in IGNORED_SYSTEM_PACKAGES) {
+                activeRootPkg
+            } else {
+                eventPkg
             }
-            return
-        }
 
-        // Ignore stale events from a backgrounded supported app while another window owns the foreground
-        if (activeRootPkg != null && activeRootPkg != eventPkg) {
-            return
-        }
+            if (effectivePkg == applicationContext.packageName) {
+                return
+            }
 
-        val snapshot = captureSurfaceSnapshot(event, effectivePkg, activeRootNode)
-        val nowMs = System.currentTimeMillis()
-        val todayDateKey = LocalDate.now().toString()
-        val nowTime = LocalTime.now()
-        val minuteOfDay = nowTime.hour * 60 + nowTime.minute
-        val activeDetox = latestDetoxWindows.firstOrNull { it.isActiveAt(minuteOfDay) }
-
-        val currentLiveCount = optimisticCount.get()
-        val decision = detectionEngine.processEvent(
-            snapshot = snapshot,
-            nowMs = nowMs,
-            preferences = latestPreferences,
-            todayTotalCount = currentLiveCount,
-            activeDetoxWindow = activeDetox,
-            todayDateKey = todayDateKey
-        )
-
-        when (decision) {
-            is ScrollDecision.Ignore -> {
+            val platform = SupportedPlatform.fromPackageName(effectivePkg)
+            if (platform == null) {
                 if (!overlayManager.isPopupVisible()) {
-                    if (snapshot.eventType == SnapshotEventType.WINDOW_STATE) {
+                    cancelExitDebounce()
+                    overlayManager.dismissLiveOverlays()
+                    stopForegroundWatchdog()
+                    detectionEngine.onLeftPlatform()
+                    logDetectorState(effectivePkg, DetectedSurface.NONE, "HIDDEN", IncrementReason.NONE)
+                    diagnosticsBus.recordEvent(
+                        packageName = effectivePkg,
+                        platformLabel = "Other App",
+                        inShortFormFeed = false,
+                        decisionSummary = "Outside target apps",
+                        incremented = false
+                    )
+                }
+                return
+            }
+
+            val metrics = resources.displayMetrics
+            val snapshotRoot = if (activeRootPkg == null || activeRootPkg == effectivePkg) {
+                activeRootNode
+            } else {
+                null
+            }
+            val snapshot = ShortFormDetector.captureSnapshot(
+                event = event,
+                packageName = effectivePkg,
+                activeRootNode = snapshotRoot,
+                screenWidthPx = metrics.widthPixels,
+                screenHeightPx = metrics.heightPixels
+            )
+
+            val nowMs = System.currentTimeMillis()
+            val todayDateKey = LocalDate.now().toString()
+            if (todayDateKey != lastSyncedDateKey) {
+                lastSyncedDateKey = todayDateKey
+                optimisticCount.set(dailyCountPrefsStore.getTotalCount(todayDateKey))
+            }
+
+            val nowTime = LocalTime.now()
+            val minuteOfDay = nowTime.hour * 60 + nowTime.minute
+            val activeDetox = latestDetoxWindows.firstOrNull { it.isActiveAt(minuteOfDay) }
+
+            val currentLiveCount = maxOf(
+                optimisticCount.get(),
+                dailyCountPrefsStore.getTotalCount(todayDateKey)
+            )
+            optimisticCount.set(currentLiveCount)
+
+            val decision = detectionEngine.processEvent(
+                snapshot = snapshot,
+                nowMs = nowMs,
+                preferences = latestPreferences,
+                todayTotalCount = currentLiveCount,
+                activeDetoxWindow = activeDetox,
+                todayDateKey = todayDateKey
+            )
+
+            when (decision) {
+                is ScrollDecision.Ignore -> {
+                    if (!overlayManager.isPopupVisible()) {
+                        // 400ms grace debounce so brief UI flickers don't blink the overlay
+                        scheduleExitGraceDebounce(platform, effectivePkg)
+                    }
+                    diagnosticsBus.recordEvent(
+                        packageName = effectivePkg,
+                        platformLabel = platform.displayName,
+                        inShortFormFeed = false,
+                        decisionSummary = "Non-feed screen (${platform.shortName})",
+                        incremented = false
+                    )
+                }
+
+                is ScrollDecision.Allow -> {
+                    cancelExitDebounce()
+                    val updatedCount = if (decision.incremented) {
+                        val persisted = dailyCountPrefsStore.increment(decision.platform, 1, todayDateKey)
+                        optimisticCount.set(persisted)
+                        serviceScope.launch {
+                            repository.recordReelScroll(decision.platform, 1)
+                        }
+                        persisted
+                    } else {
+                        currentLiveCount
+                    }
+
+                    val pillVisible = latestPreferences.isPillVisibleAt(nowMs)
+                    if (pillVisible) {
+                        overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform, nowMs, todayDateKey))
+                        startForegroundWatchdog()
+                        if (decision.incremented && latestPreferences.pillRemindersEnabled) {
+                            val rival = latestFriends.firstOrNull { it.isPrimaryRival } ?: latestFriends.firstOrNull()
+                            EngagementEngine.pickPillReminder(
+                                newCount = updatedCount,
+                                dailyLimit = latestPreferences.dailyLimit,
+                                hourOfDay = nowTime.hour,
+                                primaryRivalName = rival?.displayName,
+                                primaryRivalCount = rival?.dailyCount
+                            )?.let { reminder ->
+                                overlayManager.showPillReminder(reminder.headline, reminder.isUrgent)
+                            }
+                        }
+                    } else {
                         overlayManager.hideLivePillOnly()
                         stopForegroundWatchdog()
-                    } else {
-                        overlayManager.scheduleHideLivePill(350L)
                     }
-                }
-                diagnosticsBus.recordEvent(
-                    packageName = effectivePkg,
-                    platformLabel = platform.displayName,
-                    inShortFormFeed = false,
-                    decisionSummary = "Non-feed screen (${platform.shortName})",
-                    incremented = false
-                )
-            }
 
-            is ScrollDecision.Allow -> {
-                val updatedCount = if (decision.incremented) {
-                    optimisticCount.incrementAndGet()
-                } else {
-                    currentLiveCount
+                    val reason = if (decision.incremented) detectionEngine.lastIncrementReason else IncrementReason.NONE
+                    logDetectorState(
+                        pkg = effectivePkg,
+                        surface = detectionEngine.lastDetectedSurface,
+                        overlayState = if (pillVisible) "SHOWN" else "HIDDEN",
+                        reason = reason,
+                        forceLog = decision.incremented
+                    )
+
+                    diagnosticsBus.recordEvent(
+                        packageName = effectivePkg,
+                        platformLabel = decision.platform.feedFeatureName,
+                        inShortFormFeed = true,
+                        decisionSummary = when {
+                            decision.incremented -> "Counted +1 (#$updatedCount via ${reason.name})"
+                            snapshot.isObstructedBySheet -> "Paused (comments/sheet open)"
+                            else -> "Watching feed"
+                        },
+                        incremented = decision.incremented
+                    )
                 }
-                if (decision.incremented) {
+
+                is ScrollDecision.SpeedBump -> {
+                    cancelExitDebounce()
+                    val updatedCount = dailyCountPrefsStore.increment(decision.platform, 1, todayDateKey)
+                    optimisticCount.set(updatedCount)
                     serviceScope.launch {
                         repository.recordReelScroll(decision.platform, 1)
                     }
-                }
-                val pillVisible = latestPreferences.isPillVisibleAt(nowMs)
-                if (pillVisible) {
-                    overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform, nowMs))
-                    startForegroundWatchdog()
-                    if (decision.incremented && latestPreferences.pillRemindersEnabled) {
-                        val rival = latestFriends.firstOrNull { it.isPrimaryRival } ?: latestFriends.firstOrNull()
-                        EngagementEngine.pickPillReminder(
-                            newCount = updatedCount,
-                            dailyLimit = latestPreferences.dailyLimit,
-                            hourOfDay = nowTime.hour,
-                            primaryRivalName = rival?.displayName,
-                            primaryRivalCount = rival?.dailyCount
-                        )?.let { reminder ->
-                            overlayManager.showPillReminder(reminder.headline, reminder.isUrgent)
-                        }
+                    val pillVisible = latestPreferences.isPillVisibleAt(nowMs)
+                    if (pillVisible) {
+                        overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform, nowMs, todayDateKey))
+                        startForegroundWatchdog()
+                    } else {
+                        overlayManager.hideLivePillOnly()
+                        stopForegroundWatchdog()
                     }
-                } else {
-                    overlayManager.hideLivePillOnly()
-                    stopForegroundWatchdog()
+                    overlayManager.showSpeedBumpBanner(decision.consecutiveReels)
+                    logDetectorState(
+                        pkg = effectivePkg,
+                        surface = detectionEngine.lastDetectedSurface,
+                        overlayState = if (pillVisible) "SHOWN" else "HIDDEN",
+                        reason = detectionEngine.lastIncrementReason,
+                        forceLog = true
+                    )
+                    diagnosticsBus.recordEvent(
+                        packageName = effectivePkg,
+                        platformLabel = decision.platform.feedFeatureName,
+                        inShortFormFeed = true,
+                        decisionSummary = "Speed bump (${decision.consecutiveReels} consecutive)",
+                        incremented = true
+                    )
                 }
-                diagnosticsBus.recordEvent(
-                    packageName = effectivePkg,
-                    platformLabel = decision.platform.feedFeatureName,
-                    inShortFormFeed = true,
-                    decisionSummary = if (decision.incremented) "Counted +1 (#$updatedCount)" else "Watching feed",
-                    incremented = decision.incremented
-                )
-            }
 
-            is ScrollDecision.SpeedBump -> {
-                val updatedCount = optimisticCount.incrementAndGet()
-                serviceScope.launch {
-                    repository.recordReelScroll(decision.platform, 1)
-                }
-                if (latestPreferences.isPillVisibleAt(nowMs)) {
-                    overlayManager.showOrUpdateLivePill(buildHudData(updatedCount, decision.platform, nowMs))
-                    startForegroundWatchdog()
-                } else {
-                    overlayManager.hideLivePillOnly()
+                is ScrollDecision.Block -> {
+                    cancelExitDebounce()
+                    overlayManager.dismissLiveOverlays()
                     stopForegroundWatchdog()
+                    logDetectorState(
+                        pkg = effectivePkg,
+                        surface = detectionEngine.lastDetectedSurface,
+                        overlayState = "HIDDEN",
+                        reason = IncrementReason.NONE,
+                        forceLog = true
+                    )
+                    diagnosticsBus.recordEvent(
+                        packageName = effectivePkg,
+                        platformLabel = decision.platform.feedFeatureName,
+                        inShortFormFeed = true,
+                        decisionSummary = "Blocked (${decision.reason.name})",
+                        incremented = false
+                    )
+                    if (nowMs - lastBlockLaunchMs >= BLOCK_LAUNCH_COOLDOWN_MS) {
+                        lastBlockLaunchMs = nowMs
+                        triggerFeedBlock(decision.platform, decision.reason)
+                    }
                 }
-                overlayManager.showSpeedBumpBanner(decision.consecutiveReels)
-                diagnosticsBus.recordEvent(
-                    packageName = effectivePkg,
-                    platformLabel = decision.platform.feedFeatureName,
-                    inShortFormFeed = true,
-                    decisionSummary = "Speed bump (${decision.consecutiveReels} consecutive)",
-                    incremented = true
-                )
             }
-
-            is ScrollDecision.Block -> {
-                overlayManager.dismissLiveOverlays()
-                stopForegroundWatchdog()
-                diagnosticsBus.recordEvent(
-                    packageName = effectivePkg,
-                    platformLabel = decision.platform.feedFeatureName,
-                    inShortFormFeed = true,
-                    decisionSummary = "Blocked (${decision.reason.name})",
-                    incremented = false
-                )
-                if (nowMs - lastBlockLaunchMs >= BLOCK_LAUNCH_COOLDOWN_MS) {
-                    lastBlockLaunchMs = nowMs
-                    triggerFeedBlock(decision.platform, decision.reason)
-                }
+        } finally {
+            ShortFormDetector.safeRecycle(activeRootNode)
+            for (extra in extraRootsToRecycle) {
+                ShortFormDetector.safeRecycle(extra)
             }
         }
     }
 
     override fun onInterrupt() {
+        cancelExitDebounce()
         stopForegroundWatchdog()
         if (::diagnosticsBus.isInitialized) {
             diagnosticsBus.setConnected(false)
@@ -334,16 +434,40 @@ class ScrollMonitorService : AccessibilityService() {
         }
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (::overlayManager.isInitialized) {
+            overlayManager.detachAccessibilityServiceContext(this)
+        }
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        cancelExitDebounce()
         stopForegroundWatchdog()
         if (::diagnosticsBus.isInitialized) {
             diagnosticsBus.setConnected(false)
         }
         if (::overlayManager.isInitialized) {
-            overlayManager.dismissAll()
+            overlayManager.detachAccessibilityServiceContext(this)
         }
         serviceScope.cancel()
+    }
+
+    private fun scheduleExitGraceDebounce(platform: SupportedPlatform, pkg: String) {
+        if (exitDebounceScheduled) return
+        exitDebounceScheduled = true
+        pendingExitPlatform = platform
+        pendingExitPkg = pkg
+        overlayManager.scheduleHideLivePill(EXIT_GRACE_DEBOUNCE_MS)
+        mainHandler.removeCallbacks(exitDebounceRunnable)
+        mainHandler.postDelayed(exitDebounceRunnable, EXIT_GRACE_DEBOUNCE_MS)
+    }
+
+    private fun cancelExitDebounce() {
+        exitDebounceScheduled = false
+        pendingExitPlatform = null
+        mainHandler.removeCallbacks(exitDebounceRunnable)
     }
 
     private fun startForegroundWatchdog() {
@@ -354,18 +478,84 @@ class ScrollMonitorService : AccessibilityService() {
                 if (!overlayManager.isLivePillVisible()) break
                 if (overlayManager.isPopupVisible()) continue
 
-                val rootPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+                val (rootNode, extraNodes) = resolveActiveAppRoot("")
+                val rootPkg = try {
+                    rootNode?.packageName?.toString()
+                } finally {
+                    ShortFormDetector.safeRecycle(rootNode)
+                    for (extra in extraNodes) {
+                        ShortFormDetector.safeRecycle(extra)
+                    }
+                }
+
                 if (rootPkg != null &&
                     rootPkg !in IGNORED_SYSTEM_PACKAGES &&
                     rootPkg != applicationContext.packageName &&
                     SupportedPlatform.fromPackageName(rootPkg) == null
                 ) {
-                    overlayManager.dismissLiveOverlays()
-                    detectionEngine.onLeftPlatform()
+                    mainHandler.post {
+                        cancelExitDebounce()
+                        overlayManager.dismissLiveOverlays()
+                        detectionEngine.onLeftPlatform()
+                        logDetectorState(rootPkg, DetectedSurface.NONE, "HIDDEN", IncrementReason.NONE)
+                    }
                     break
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveActiveAppRoot(eventPkg: String): Pair<AccessibilityNodeInfo?, List<AccessibilityNodeInfo>> {
+        val extras = ArrayList<AccessibilityNodeInfo>()
+        val directRoot = runCatching { rootInActiveWindow }.getOrNull()
+        val directPkg = directRoot?.packageName?.toString()
+        if (directRoot != null &&
+            directPkg != null &&
+            directPkg !in IGNORED_SYSTEM_PACKAGES &&
+            directPkg != applicationContext.packageName
+        ) {
+            return directRoot to extras
+        }
+        if (directRoot != null) {
+            extras.add(directRoot)
+        }
+
+        val allWindows = runCatching { windows }.getOrNull().orEmpty()
+        var preferredRoot: AccessibilityNodeInfo? = null
+        var fallbackAppRoot: AccessibilityNodeInfo? = null
+
+        val sortedWindows = allWindows.sortedByDescending { it.layer }
+        for (window in sortedWindows) {
+            try {
+                if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    val wRoot = runCatching { window.root }.getOrNull() ?: continue
+                    val pkg = wRoot.packageName?.toString()
+                    if (pkg.isNullOrBlank() || pkg in IGNORED_SYSTEM_PACKAGES || pkg == applicationContext.packageName) {
+                        extras.add(wRoot)
+                        continue
+                    }
+                    val isPriority = pkg == eventPkg || SupportedPlatform.fromPackageName(pkg) != null
+                    if (isPriority && preferredRoot == null) {
+                        preferredRoot = wRoot
+                    } else if (fallbackAppRoot == null) {
+                        fallbackAppRoot = wRoot
+                    } else {
+                        extras.add(wRoot)
+                    }
+                }
+            } finally {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching { window.recycle() }
+                }
+            }
+        }
+
+        val chosen = preferredRoot ?: fallbackAppRoot
+        if (chosen === preferredRoot && fallbackAppRoot != null) {
+            extras.add(fallbackAppRoot)
+        }
+        return chosen to extras
     }
 
     private fun stopForegroundWatchdog() {
@@ -373,20 +563,43 @@ class ScrollMonitorService : AccessibilityService() {
         watchdogJob = null
     }
 
-    private fun buildHudData(count: Int, platform: SupportedPlatform, nowMs: Long): PillHudData {
+    private fun logDetectorState(
+        pkg: String,
+        surface: DetectedSurface,
+        overlayState: String,
+        reason: IncrementReason,
+        forceLog: Boolean = false
+    ) {
+        val signature = "$pkg|${surface.name}|$overlayState|${reason.name}"
+        if (forceLog || signature != lastLoggedSignature) {
+            lastLoggedSignature = signature
+            Log.d(
+                TAG,
+                "pkg=$pkg surface=${surface.name} overlay=$overlayState reason=${reason.name} count=${optimisticCount.get()}"
+            )
+        }
+    }
+
+    private fun buildHudData(
+        count: Int,
+        platform: SupportedPlatform,
+        nowMs: Long,
+        todayDateKey: String
+    ): PillHudData {
         val prefs = latestPreferences
         val base = latestSummary
-        val delta = (count - base.totalCount).coerceAtLeast(0)
-        val liveSummary = if (delta > 0) {
-            when (platform) {
-                SupportedPlatform.INSTAGRAM -> base.copy(instagramCount = base.instagramCount + delta)
-                SupportedPlatform.YOUTUBE -> base.copy(youtubeCount = base.youtubeCount + delta)
-                SupportedPlatform.FACEBOOK -> base.copy(facebookCount = base.facebookCount + delta)
-                SupportedPlatform.SNAPCHAT -> base.copy(snapchatCount = base.snapchatCount + delta)
-            }
-        } else {
-            base
-        }.copy(dailyLimit = prefs.dailyLimit)
+        val igCount = maxOf(base.instagramCount, dailyCountPrefsStore.getPlatformCount(SupportedPlatform.INSTAGRAM, todayDateKey))
+        val ytCount = maxOf(base.youtubeCount, dailyCountPrefsStore.getPlatformCount(SupportedPlatform.YOUTUBE, todayDateKey))
+        val fbCount = maxOf(base.facebookCount, dailyCountPrefsStore.getPlatformCount(SupportedPlatform.FACEBOOK, todayDateKey))
+        val snapCount = maxOf(base.snapchatCount, dailyCountPrefsStore.getPlatformCount(SupportedPlatform.SNAPCHAT, todayDateKey))
+        val liveSummary = DailySummary(
+            dateKey = todayDateKey,
+            instagramCount = igCount,
+            youtubeCount = ytCount,
+            facebookCount = fbCount,
+            snapchatCount = snapCount,
+            dailyLimit = prefs.dailyLimit
+        )
 
         val focusScore = MetricsCalculator.computeFocusScore(
             todayCount = count,
@@ -425,235 +638,11 @@ class ScrollMonitorService : AccessibilityService() {
         startActivity(intent)
     }
 
-    private fun captureSurfaceSnapshot(
-        event: AccessibilityEvent,
-        packageName: String,
-        activeRootNode: AccessibilityNodeInfo?
-    ): SurfaceSnapshot {
-        val metrics = resources.displayMetrics
-        val screenWidth = metrics.widthPixels.coerceAtLeast(720)
-        val screenHeight = metrics.heightPixels.coerceAtLeast(1280)
-
-        val viewIds = ArrayList<String>(72)
-        val hints = ArrayList<String>(48)
-        val clipIdentityCandidates = LinkedHashSet<String>()
-
-        val deltaX = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) event.scrollDeltaX else 0
-        val deltaY = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) event.scrollDeltaY else 0
-        val eventClass = event.className?.toString().orEmpty()
-        val sourceNode = runCatching { event.source }.getOrNull()
-
-        val isFeedScrollSource = if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            false
-        } else if (isNonFeedScrollWidget(eventClass)) {
-            false
-        } else if (abs(deltaX) > abs(deltaY) && abs(deltaX) > ScrollDetectionEngine.MAX_HORIZONTAL_NOISE_PX) {
-            false
-        } else if (sourceNode != null) {
-            val sourceClass = sourceNode.className?.toString().orEmpty()
-            if (isNonFeedScrollWidget(sourceClass)) {
-                false
-            } else {
-                val sourceBounds = Rect()
-                sourceNode.getBoundsInScreen(sourceBounds)
-                sourceBounds.height() >= (screenHeight * 0.50f) &&
-                    sourceBounds.width() >= (screenWidth * 0.70f)
-            }
-        } else {
-            eventClass.contains("ViewPager", ignoreCase = true) ||
-                eventClass.contains("RecyclerView", ignoreCase = true)
-        }
-
-        var ancestor = sourceNode
-        var depth = 0
-        while (ancestor != null && depth < 4) {
-            ancestor.viewIdResourceName?.let { id ->
-                if (id.isNotBlank() && viewIds.size < MAX_VIEW_IDS) viewIds += id
-            }
-            ancestor = runCatching { ancestor.parent }.getOrNull()
-            depth++
-        }
-
-        event.text.forEach { cs ->
-            val t = cs?.toString()?.trim()
-            if (!t.isNullOrEmpty() && t.length <= 64 && hints.size < MAX_HINTS) {
-                hints += t
-            }
-        }
-        event.contentDescription?.toString()?.trim()?.let { desc ->
-            if (desc.isNotEmpty() && desc.length <= 64 && hints.size < MAX_HINTS) {
-                hints += desc
-            }
-        }
-
-        var hasFullScreenVerticalFeed = false
-        var selectedTabLabel = ""
-
-        val rootNode = activeRootNode ?: sourceNode
-        if (rootNode != null) {
-            val queue = ArrayDeque<AccessibilityNodeInfo>()
-            queue.add(rootNode)
-            var visited = 0
-            val nodeBounds = Rect()
-
-            while (queue.isNotEmpty() && visited < MAX_INSPECTED_NODES) {
-                val node = queue.removeFirst()
-                visited++
-
-                val id = node.viewIdResourceName?.trim().orEmpty()
-                if (id.isNotEmpty() && viewIds.size < MAX_VIEW_IDS) {
-                    viewIds += id
-                }
-
-                val cls = node.className?.toString().orEmpty()
-                node.getBoundsInScreen(nodeBounds)
-
-                if (!hasFullScreenVerticalFeed &&
-                    !cls.contains("HorizontalScrollView", ignoreCase = true) &&
-                    (node.isScrollable ||
-                        cls.contains("ViewPager", ignoreCase = true) ||
-                        cls.contains("RecyclerView", ignoreCase = true)) &&
-                    nodeBounds.height() >= (screenHeight * 0.52f) &&
-                    nodeBounds.width() >= (screenWidth * 0.72f)
-                ) {
-                    hasFullScreenVerticalFeed = true
-                }
-
-                val txt = node.text?.toString()?.trim().orEmpty()
-                val desc = node.contentDescription?.toString()?.trim().orEmpty()
-
-                if (selectedTabLabel.isEmpty() && node.isSelected) {
-                    val idLower = id.lowercase()
-                    val isNavArea = nodeBounds.top >= (screenHeight * 0.78f) ||
-                        cls.contains("Tab", ignoreCase = true) ||
-                        idLower.contains("tab") ||
-                        idLower.contains("pivot") ||
-                        idLower.contains("navigation")
-                    if (isNavArea) {
-                        val candidateTab = when {
-                            desc.length in 2..24 -> desc
-                            txt.length in 2..24 -> txt
-                            else -> ""
-                        }
-                        if (candidateTab.isNotEmpty()) {
-                            selectedTabLabel = candidateTab.lowercase()
-                        }
-                    }
-                }
-
-                if (txt.isNotEmpty() && txt.length <= 64 && hints.size < MAX_HINTS) {
-                    hints += txt
-                }
-                if (desc.isNotEmpty() && desc.length <= 64 && hints.size < MAX_HINTS) {
-                    hints += desc
-                }
-
-                if (nodeBounds.top > (screenHeight * 0.08f) && nodeBounds.bottom < (screenHeight * 0.90f)) {
-                    extractClipCandidate(txt)?.let { clipIdentityCandidates.add(it) }
-                    extractClipCandidate(desc)?.let { clipIdentityCandidates.add(it) }
-                }
-
-                val childCount = node.childCount.coerceAtMost(MAX_CHILDREN_PER_NODE)
-                for (i in 0 until childCount) {
-                    val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
-                    if (child.isVisibleToUser) {
-                        queue.addLast(child)
-                    }
-                }
-            }
-        }
-
-        val handlesFirst = clipIdentityCandidates.filter { it.startsWith("@") }
-        val nonHandles = clipIdentityCandidates.filterNot { it.startsWith("@") }
-        val clipIdentity = (handlesFirst + nonHandles).take(3).joinToString("|")
-
-        val eventType = when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> SnapshotEventType.SCROLLED
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> SnapshotEventType.CONTENT_CHANGED
-            else -> SnapshotEventType.WINDOW_STATE
-        }
-
-        return SurfaceSnapshot(
-            packageName = packageName,
-            className = eventClass,
-            viewIds = viewIds,
-            contentHints = hints,
-            selectedTabLabel = selectedTabLabel,
-            hasFullScreenVerticalFeed = hasFullScreenVerticalFeed,
-            isFeedScrollSource = isFeedScrollSource,
-            screenHeightPx = screenHeight,
-            fromIndex = event.fromIndex,
-            toIndex = event.toIndex,
-            itemCount = event.itemCount,
-            scrollDeltaX = deltaX,
-            scrollDeltaY = deltaY,
-            scrollY = event.scrollY,
-            clipIdentity = clipIdentity,
-            eventType = eventType
-        )
-    }
-
-    private fun isNonFeedScrollWidget(className: String): Boolean {
-        if (className.isEmpty()) return false
-        return className.contains("SeekBar", ignoreCase = true) ||
-            className.contains("ProgressBar", ignoreCase = true) ||
-            className.contains("TextView", ignoreCase = true) ||
-            className.contains("EditText", ignoreCase = true) ||
-            className.contains("HorizontalScrollView", ignoreCase = true) ||
-            className.contains("WebView", ignoreCase = true) ||
-            className.contains("TabLayout", ignoreCase = true)
-    }
-
-    private fun extractClipCandidate(raw: String): String? {
-        if (raw.length !in 3..64) return null
-        if (STAT_OR_TIME_REGEX.matches(raw)) return null
-        val lower = raw.lowercase()
-        if (lower in STATIC_CHROME_LABELS) return null
-        return raw
-    }
-
     companion object {
-        private const val MAX_INSPECTED_NODES = 160
-        private const val MAX_CHILDREN_PER_NODE = 12
-        private const val MAX_VIEW_IDS = 72
-        private const val MAX_HINTS = 48
+        private const val TAG = FloatingOverlayManager.DETECTOR_LOG_TAG
+        private const val EXIT_GRACE_DEBOUNCE_MS = 400L
         private const val BLOCK_LAUNCH_COOLDOWN_MS = 2500L
         private const val FOREGROUND_WATCHDOG_MS = 1200L
-
-        private val STAT_OR_TIME_REGEX = Regex("^[\\d.,\\s:/kKmMbB+%]+$")
-
-        private val STATIC_CHROME_LABELS = setOf(
-            "like",
-            "dislike",
-            "comment",
-            "comments",
-            "share",
-            "remix",
-            "save",
-            "subscribe",
-            "subscribed",
-            "follow",
-            "following",
-            "shorts",
-            "reels",
-            "spotlight",
-            "play",
-            "pause",
-            "mute",
-            "unmute",
-            "more",
-            "more options",
-            "search",
-            "camera",
-            "home",
-            "subscriptions",
-            "you",
-            "profile",
-            "lens",
-            "original audio",
-            "create",
-            "send"
-        )
 
         private val IGNORED_SYSTEM_PACKAGES = setOf(
             "com.android.systemui",

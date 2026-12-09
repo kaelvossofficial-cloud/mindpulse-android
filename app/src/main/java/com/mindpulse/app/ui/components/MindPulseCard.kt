@@ -46,7 +46,7 @@ fun Modifier.tactilePressScale(
 @Composable
 fun MindPulseCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MindPulseTheme.colors.card,
+    containerColor: Color = MindPulseTheme.colors.card.copy(alpha = 0.94f),
     borderColor: Color = MindPulseTheme.colors.border,
     cornerRadius: Dp = 20.dp,
     contentPadding: PaddingValues = PaddingValues(18.dp),

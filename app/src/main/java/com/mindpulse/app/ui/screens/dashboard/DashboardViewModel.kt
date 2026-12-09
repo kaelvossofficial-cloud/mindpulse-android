@@ -207,7 +207,7 @@ class DashboardViewModel @Inject constructor(
             repository.setFloatingPillEnabled(enabled)
             if (!enabled) {
                 overlayManager.hidePillImmediately()
-            } else if (permissionFlow.value.overlayEnabled) {
+            } else if (overlayManager.canShowLiveOverlay()) {
                 overlayManager.showTestPill(
                     data = buildHudData(),
                     durationMs = 12_000L
@@ -217,7 +217,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     fun previewFloatingPill(): Boolean {
-        if (!permissionFlow.value.overlayEnabled) return false
+        if (!overlayManager.canShowLiveOverlay()) return false
         overlayManager.showTestPill(
             data = buildHudData(),
             durationMs = 12_000L

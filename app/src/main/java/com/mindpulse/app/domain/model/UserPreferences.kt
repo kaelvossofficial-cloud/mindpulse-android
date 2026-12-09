@@ -17,19 +17,19 @@ enum class DetectionSensitivity(
     val debounceMs: Long
 ) {
     STRICT(
-        label = "Fast (450ms)",
-        description = "Captures rapid consecutive swipes",
-        debounceMs = 450L
+        label = "Responsive (1200ms)",
+        description = "Counts rapid swipes with 1.2s double-count guard",
+        debounceMs = 1200L
     ),
     BALANCED(
-        label = "Balanced (750ms)",
-        description = "Reliable default for Reels & Shorts",
-        debounceMs = 750L
+        label = "Balanced (1200ms)",
+        description = "Recommended default with 1.2s double-count guard",
+        debounceMs = 1200L
     ),
     RELAXED(
-        label = "Relaxed (1200ms)",
-        description = "Filters fast flicks and previews",
-        debounceMs = 1200L
+        label = "Relaxed (1800ms)",
+        description = "Filters quick flicks and accidental swipes",
+        debounceMs = 1800L
     );
 
     companion object {

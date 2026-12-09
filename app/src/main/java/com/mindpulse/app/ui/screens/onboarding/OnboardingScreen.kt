@@ -55,13 +55,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindpulse.app.R
 import com.mindpulse.app.domain.engine.MetricsCalculator
 import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.ui.components.AvatarBadge
 import com.mindpulse.app.ui.components.MindPulseCard
+import com.mindpulse.app.ui.components.MindPulseScreenBackdrop
 import com.mindpulse.app.ui.components.NeuroCoreMascot
 import com.mindpulse.app.ui.components.StatusPill
+import com.mindpulse.app.ui.components.TactileKeycapButton
 import com.mindpulse.app.ui.theme.MindPulseTheme
 import com.mindpulse.app.ui.theme.tabular
 import kotlin.math.roundToInt
@@ -76,13 +79,16 @@ fun OnboardingScreen(
     val colors = MindPulseTheme.colors
     val haptics = LocalHapticFeedback.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+    MindPulseScreenBackdrop(
+        backgroundRes = if (colors.isDark) R.drawable.bg_dashboard_dark else R.drawable.bg_blocker_shield,
+        scrimAlpha = if (colors.isDark) 0f else 0.78f
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
         // Step Header & Progress Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -161,6 +167,7 @@ fun OnboardingScreen(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -246,27 +253,12 @@ private fun StepHookContent(onContinue: () -> Unit) {
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onContinue,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.cobalt,
-                    contentColor = colors.card
-                )
-            ) {
-                Text(
-                    text = "Calibrate My Limit",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null
-                )
-            }
+            TactileKeycapButton(
+                text = "Calibrate My Limit →",
+                defaultBg = R.drawable.btn_cobalt_default,
+                pressedBg = R.drawable.btn_cobalt_pressed,
+                onClick = onContinue
+            )
         }
     }
 }
@@ -404,27 +396,12 @@ private fun StepCapCalibrationContent(
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onContinue,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.cobalt,
-                    contentColor = colors.card
-                )
-            ) {
-                Text(
-                    text = "Pick Avatar & Name",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null
-                )
-            }
+            TactileKeycapButton(
+                text = "Pick Avatar & Name →",
+                defaultBg = R.drawable.btn_cobalt_default,
+                pressedBg = R.drawable.btn_cobalt_pressed,
+                onClick = onContinue
+            )
         }
     }
 }
@@ -545,23 +522,13 @@ private fun StepProfileContent(
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onComplete,
+            TactileKeycapButton(
+                text = "Continue to Setup Wizard",
+                defaultBg = R.drawable.btn_cobalt_default,
+                pressedBg = R.drawable.btn_cobalt_pressed,
                 enabled = !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.cobalt,
-                    contentColor = colors.card
-                )
-            ) {
-                Text(
-                    text = "Continue to Setup Wizard",
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+                onClick = onComplete
+            )
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.mindpulse.app.ui.screens.limits
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,10 +46,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindpulse.app.R
 import com.mindpulse.app.domain.model.DetectionSensitivity
 import com.mindpulse.app.domain.model.DetoxWindow
 import com.mindpulse.app.domain.model.SupportedPlatform
@@ -72,16 +76,34 @@ fun LimitsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "Blocks & Limits",
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.inkPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Image(
+                painter = painterResource(R.drawable.badge_blocker_shield),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(34.dp)
+            )
+            Column {
+                Text(
+                    text = "Blocks & Limits",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.inkPrimary
+                )
+                Text(
+                    text = "Guardrails & detection precision",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+            }
+        }
 
         // Daily Reel Cap & Enforcement Card
         MindPulseCard(modifier = Modifier.fillMaxWidth()) {

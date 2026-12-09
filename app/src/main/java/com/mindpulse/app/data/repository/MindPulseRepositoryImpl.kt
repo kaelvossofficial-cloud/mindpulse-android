@@ -11,6 +11,7 @@ import com.mindpulse.app.data.local.FriendDao
 import com.mindpulse.app.data.local.FriendEntity
 import com.mindpulse.app.data.local.ScrollEventEntity
 import com.mindpulse.app.data.local.ScrollLogDao
+import com.mindpulse.app.data.preferences.DailyCountPrefsStore
 import com.mindpulse.app.data.preferences.UserPreferencesStore
 import com.mindpulse.app.domain.engine.MetricsCalculator
 import com.mindpulse.app.domain.model.AvatarId
@@ -50,6 +51,7 @@ class MindPulseRepositoryImpl @Inject constructor(
     private val detoxWindowDao: DetoxWindowDao,
     private val focusSessionDao: FocusSessionDao,
     private val preferencesStore: UserPreferencesStore,
+    private val dailyCountPrefsStore: DailyCountPrefsStore,
     private val seeder: DatabaseSeeder
 ) : MindPulseRepository {
 
@@ -69,8 +71,10 @@ class MindPulseRepositoryImpl @Inject constructor(
             scrollLogDao.observeDay(todayKey),
             preferencesStore.preferencesFlow
         ) { entity, prefs ->
-            entity?.toDomain(overrideLimit = prefs.dailyLimit)
+            val domain = entity?.toDomain(overrideLimit = prefs.dailyLimit)
                 ?: DailySummary.empty(todayKey, prefs.dailyLimit)
+            dailyCountPrefsStore.syncFromSummary(domain)
+            domain
         }
     }
 
@@ -357,6 +361,7 @@ class MindPulseRepositoryImpl @Inject constructor(
     override suspend fun resetTodayCount() {
         val todayKey = LocalDate.now().toString()
         val prefs = preferencesStore.getSnapshot()
+        dailyCountPrefsStore.resetDate(todayKey)
         writeMutex.withLock {
             scrollLogDao.upsertDay(
                 DailyLogEntity(
@@ -377,6 +382,7 @@ class MindPulseRepositoryImpl @Inject constructor(
     override suspend fun clearAllHistory() {
         val todayKey = LocalDate.now().toString()
         val prefs = preferencesStore.getSnapshot()
+        dailyCountPrefsStore.clearAll()
         writeMutex.withLock {
             scrollLogDao.deleteAllEvents()
             scrollLogDao.deleteAllLogs()

@@ -8,8 +8,10 @@
 
     <queries>
         <package android:name="com.instagram.android" />
+        <package android:name="com.instagram.lite" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.facebook.katana" />
+        <package android:name="com.facebook.lite" />
         <package android:name="com.snapchat.android" />
     </queries>
 
@@ -47,7 +49,7 @@
 
         <service
             android:name=".service.ScrollMonitorService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

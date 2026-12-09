@@ -2,7 +2,6 @@ package com.mindpulse.app.widget
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -37,7 +36,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.mindpulse.app.MainActivity
+import com.mindpulse.app.R
 import com.mindpulse.app.domain.model.NeuroState
+import com.mindpulse.app.ui.components.toDrawableRes
 
 class BrainStateWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = BrainStateWidget()
@@ -56,8 +57,6 @@ class RefreshWidgetsAction : ActionCallback {
 class BrainStateWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateLoader.load(context)
-        val mascotBitmap = NeuroCoreBitmapRenderer.render(snapshot.neuroState, sizePx = 156)
-        val avatarBitmap = AvatarBitmapRenderer.render(snapshot.userAvatarId, sizePx = 72)
 
         val openDashboardIntent = Intent(context, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_START_TAB, "dashboard")
@@ -67,8 +66,6 @@ class BrainStateWidget : GlanceAppWidget() {
         provideContent {
             BrainStateWidgetContent(
                 snapshot = snapshot,
-                mascotBitmap = mascotBitmap,
-                avatarBitmap = avatarBitmap,
                 openDashboardIntent = openDashboardIntent
             )
         }
@@ -78,8 +75,6 @@ class BrainStateWidget : GlanceAppWidget() {
 @Composable
 private fun BrainStateWidgetContent(
     snapshot: WidgetStateSnapshot,
-    mascotBitmap: Bitmap,
-    avatarBitmap: Bitmap,
     openDashboardIntent: Intent
 ) {
     val accent = stateAccentColor(snapshot.neuroState)
@@ -104,14 +99,21 @@ private fun BrainStateWidgetContent(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                Row(
                     modifier = GlanceModifier
                         .background(Color(0xFFFFFBEB))
                         .cornerRadius(12.dp)
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.badge_streak_flame),
+                        contentDescription = null,
+                        modifier = GlanceModifier.size(12.dp)
+                    )
+                    Spacer(modifier = GlanceModifier.width(3.dp))
                     Text(
-                        text = "\uD83D\uDD25 ${snapshot.streakDays}d",
+                        text = "${snapshot.streakDays}d",
                         style = TextStyle(
                             color = ColorProvider(Color(0xFFB45309)),
                             fontSize = 10.sp,
@@ -156,13 +158,13 @@ private fun BrainStateWidgetContent(
 
             Spacer(modifier = GlanceModifier.height(6.dp))
 
-            // Center: Upgraded NeuroCore + Tabular Count
+            // Center: Frosted-Crystal NeuroCore + Tabular Count
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    provider = ImageProvider(mascotBitmap),
+                    provider = ImageProvider(snapshot.neuroState.toDrawableRes()),
                     contentDescription = snapshot.neuroState.title,
                     modifier = GlanceModifier.size(54.dp)
                 )
@@ -189,13 +191,13 @@ private fun BrainStateWidgetContent(
 
             Spacer(modifier = GlanceModifier.height(6.dp))
 
-            // Cute companion avatar + watch time
+            // Crystal companion avatar + watch time
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    provider = ImageProvider(avatarBitmap),
+                    provider = ImageProvider(snapshot.userAvatarId.toDrawableRes()),
                     contentDescription = snapshot.userAvatarId.displayName,
                     modifier = GlanceModifier.size(18.dp)
                 )

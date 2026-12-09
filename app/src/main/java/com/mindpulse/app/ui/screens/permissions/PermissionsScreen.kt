@@ -1,6 +1,7 @@
 package com.mindpulse.app.ui.screens.permissions
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -37,15 +39,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindpulse.app.R
 import com.mindpulse.app.service.PermissionStatusChecker
 import com.mindpulse.app.ui.components.MindPulseCard
+import com.mindpulse.app.ui.components.MindPulseScreenBackdrop
 import com.mindpulse.app.ui.components.StatusPill
+import com.mindpulse.app.ui.components.TactileKeycapButton
 import com.mindpulse.app.ui.theme.MindPulseTheme
 
 @Composable
@@ -63,19 +70,32 @@ fun PermissionsScreen(
         viewModel.refresh()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+    MindPulseScreenBackdrop(
+        backgroundRes = if (colors.isDark) R.drawable.bg_dashboard_dark else R.drawable.bg_dashboard_light
     ) {
-        Text(
-            text = "Sensor & Shield Setup",
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.inkPrimary
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.badge_blocker_shield),
+                    contentDescription = "MindPulse shield",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(38.dp)
+                )
+                Text(
+                    text = "Sensor & Shield Setup",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.inkPrimary
+                )
+            }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Grant access below so MindPulse can count vertical reel swipes and enforce your daily limits.",
@@ -166,9 +186,9 @@ fun PermissionsScreen(
         PermissionSetupCard(
             icon = Icons.Rounded.Layers,
             title = "Display Over Apps Shield",
-            description = "Renders the live draggable floating counter pill, 5-second speed bumps, and full-screen focus block.",
+            description = "Fallback overlay shield for full-screen focus blocks and preview sheets on OEM devices (Realme UI / MIUI).",
             isGranted = permissions.overlayEnabled,
-            requiredLabel = if (permissions.overlayEnabled) "Active" else "Required",
+            requiredLabel = if (permissions.overlayEnabled) "Active" else "Recommended",
             buttonText = if (permissions.overlayEnabled) "Overlay Settings" else "Enable Shield Overlay",
             onActionClick = {
                 runCatching { context.startActivity(PermissionStatusChecker.overlaySettingsIntent(context)) }
@@ -192,27 +212,18 @@ fun PermissionsScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        Button(
-            onClick = onContinue,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.cobalt,
-                contentColor = colors.card
-            )
-        ) {
-            Text(
-                text = when {
-                    isFromSettings -> "Done"
-                    permissions.allCoreGranted -> "Enter MindPulse Dashboard"
-                    else -> "Continue to Dashboard"
-                },
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
+        TactileKeycapButton(
+            text = when {
+                isFromSettings -> "Done"
+                permissions.allCoreGranted -> "Enter MindPulse Dashboard"
+                else -> "Continue to Dashboard"
+            },
+            defaultBg = R.drawable.btn_cobalt_default,
+            pressedBg = R.drawable.btn_cobalt_pressed,
+            onClick = onContinue
+        )
         Spacer(modifier = Modifier.height(12.dp))
+        }
     }
 }
 

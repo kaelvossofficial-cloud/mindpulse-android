@@ -123,8 +123,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun testFloatingPill(): Boolean {
-        val perms = PermissionStatusChecker.inspect(context)
-        if (!perms.overlayEnabled) return false
+        if (!overlayManager.canShowLiveOverlay()) return false
         val current = uiState.value
         val prefs = current.preferences
         overlayManager.showTestPill(

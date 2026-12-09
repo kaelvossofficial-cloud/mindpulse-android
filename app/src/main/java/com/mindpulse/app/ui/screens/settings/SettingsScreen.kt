@@ -62,10 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mindpulse.app.BuildConfig
+import com.mindpulse.app.R
 import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.domain.model.ThemePreference
 import com.mindpulse.app.ui.components.AvatarBadge
 import com.mindpulse.app.ui.components.MindPulseCard
+import com.mindpulse.app.ui.components.MindPulseScreenBackdrop
 import com.mindpulse.app.ui.components.NeuroCoreMascot
 import com.mindpulse.app.ui.components.StatusPill
 import com.mindpulse.app.ui.components.StreakFlameBadge
@@ -88,15 +90,17 @@ fun SettingsScreen(
     var editableName by remember(prefs.displayName) { mutableStateOf(prefs.displayName) }
     var showClearDataDialog by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    MindPulseScreenBackdrop(
+        backgroundRes = if (colors.isDark) R.drawable.bg_dashboard_dark else R.drawable.bg_dashboard_light
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -639,6 +643,7 @@ fun SettingsScreen(
                 }
             }
         )
+    }
     }
 }
 

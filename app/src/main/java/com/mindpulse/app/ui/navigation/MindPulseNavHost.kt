@@ -31,11 +31,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.mindpulse.app.R
+import com.mindpulse.app.ui.components.MindPulseScreenBackdrop
 import com.mindpulse.app.ui.screens.battles.BattlesScreen
 import com.mindpulse.app.ui.screens.dashboard.DashboardScreen
 import com.mindpulse.app.ui.screens.insights.InsightsScreen
@@ -155,58 +158,67 @@ private fun MainShellScreen(
         }
     }
 
-    Scaffold(
-        containerColor = colors.canvas,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-            Column {
-                HorizontalDivider(thickness = 1.dp, color = colors.border)
-                NavigationBar(
-                    containerColor = colors.card,
-                    tonalElevation = 0.dp
-                ) {
-                    MainTab.entries.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = selectedTabIndex == index,
-                            onClick = { selectedTabIndex = index },
-                            icon = {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label
+    val activeTab = MainTab.entries[selectedTabIndex]
+    val backdropRes = when {
+        colors.isDark -> R.drawable.bg_dashboard_dark
+        activeTab == MainTab.BATTLES -> R.drawable.bg_battles_arena
+        else -> R.drawable.bg_dashboard_light
+    }
+
+    MindPulseScreenBackdrop(backgroundRes = backdropRes) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = colors.border)
+                    NavigationBar(
+                        containerColor = colors.card.copy(alpha = 0.95f),
+                        tonalElevation = 0.dp
+                    ) {
+                        MainTab.entries.forEachIndexed { index, tab ->
+                            NavigationBarItem(
+                                selected = selectedTabIndex == index,
+                                onClick = { selectedTabIndex = index },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = colors.cobalt,
+                                    selectedTextColor = colors.cobalt,
+                                    indicatorColor = colors.cobaltSoft,
+                                    unselectedIconColor = colors.inkSecondary,
+                                    unselectedTextColor = colors.inkSecondary
                                 )
-                            },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.cobalt,
-                                selectedTextColor = colors.cobalt,
-                                indicatorColor = colors.cobaltSoft,
-                                unselectedIconColor = colors.inkSecondary,
-                                unselectedTextColor = colors.inkSecondary
                             )
-                        )
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            Crossfade(
-                targetState = MainTab.entries[selectedTabIndex],
-                animationSpec = tween(durationMillis = 200),
-                label = "mainTabCrossfade"
-            ) { currentTab ->
-                when (currentTab) {
-                    MainTab.HOME -> DashboardScreen(
-                        onOpenSettings = onOpenSettings,
-                        onOpenPermissions = onOpenPermissions
-                    )
-                    MainTab.LIMITS -> LimitsScreen()
-                    MainTab.BATTLES -> BattlesScreen()
-                    MainTab.INSIGHTS -> InsightsScreen()
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                Crossfade(
+                    targetState = activeTab,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "mainTabCrossfade"
+                ) { currentTab ->
+                    when (currentTab) {
+                        MainTab.HOME -> DashboardScreen(
+                            onOpenSettings = onOpenSettings,
+                            onOpenPermissions = onOpenPermissions
+                        )
+                        MainTab.LIMITS -> LimitsScreen()
+                        MainTab.BATTLES -> BattlesScreen()
+                        MainTab.INSIGHTS -> InsightsScreen()
+                    }
                 }
             }
         }

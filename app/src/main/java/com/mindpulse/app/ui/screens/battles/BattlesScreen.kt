@@ -9,6 +9,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,18 +58,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindpulse.app.R
 import com.mindpulse.app.domain.model.AvatarId
 import com.mindpulse.app.ui.components.AvatarBadge
 import com.mindpulse.app.ui.components.MindPulseCard
 import com.mindpulse.app.ui.components.StatusPill
+import com.mindpulse.app.ui.components.TactileKeycapButton
 import com.mindpulse.app.ui.theme.MindPulseTheme
 import com.mindpulse.app.ui.theme.tabular
 import kotlin.math.roundToInt
@@ -89,7 +96,6 @@ fun BattlesScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -99,17 +105,29 @@ fun BattlesScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "Scroll Battles",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.inkPrimary
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.badge_battle_trophy),
+                    contentDescription = "Scroll Battles trophy",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(34.dp)
                 )
-                Text(
-                    text = "Lower daily reel count wins the day",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary
-                )
+                Column {
+                    Text(
+                        text = "Scroll Battles",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.inkPrimary
+                    )
+                    Text(
+                        text = "Lower daily reel count wins the day",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                }
             }
             Button(
                 onClick = { showChallengeSheet = true },
@@ -134,12 +152,20 @@ fun BattlesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AvatarBadge(
-                        avatarId = state.preferences.avatarId,
-                        size = 72.dp,
-                        selected = true,
-                        animated = true
-                    )
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        AvatarBadge(
+                            avatarId = state.preferences.avatarId,
+                            size = 76.dp,
+                            selected = true,
+                            animated = true
+                        )
+                        Image(
+                            painter = painterResource(id = R.drawable.badge_battle_trophy),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = "No Active Rivals Yet",
@@ -209,21 +235,15 @@ fun BattlesScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
-                        onClick = { showChallengeSheet = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.cobalt,
-                            contentColor = colors.card
-                        )
-                    ) {
-                        Text("Challenge a Friend")
-                    }
+                    TactileKeycapButton(
+                        text = "Challenge a Friend",
+                        defaultBg = R.drawable.btn_cobalt_default,
+                        pressedBg = R.drawable.btn_cobalt_pressed,
+                        height = 52.dp,
+                        onClick = { showChallengeSheet = true }
+                    )
                 }
             }
         } else {
@@ -367,115 +387,130 @@ fun BattlesScreen(
             }
         }
 
-        // Leaderboard Section
-        Text(
-            text = "LEADERBOARD",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.inkSecondary
-        )
+        // Leaderboard Section — single translucent Swiss scoreboard card
+        MindPulseCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = colors.card.copy(alpha = 0.94f),
+            contentPadding = PaddingValues(vertical = 14.dp)
+        ) {
+            Text(
+                text = "LEADERBOARD",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             state.leaderboard.forEachIndexed { index, entry ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        color = colors.border,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
                 val rank = index + 1
                 val neuro = entry.neuroState
                 val stateColor = colors.colorFor(neuro)
                 val stateSoft = colors.softColorFor(neuro)
 
-                MindPulseCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = if (entry.isCurrentUser) colors.cobaltSoft else colors.card,
-                    borderColor = when {
-                        entry.isCurrentUser -> colors.cobalt.copy(alpha = 0.45f)
-                        entry.isPrimaryRival -> colors.strained.copy(alpha = 0.55f)
-                        else -> colors.border
-                    },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    onClick = if (!entry.isCurrentUser) {
-                        {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.selectRival(entry.id)
-                            Toast.makeText(
-                                context,
-                                "Now battling ${entry.displayName} 1v1",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                val rowModifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        when {
+                            entry.isCurrentUser -> colors.cobaltSoft.copy(alpha = 0.55f)
+                            entry.isPrimaryRival -> colors.strainedSoft.copy(alpha = 0.4f)
+                            else -> Color.Transparent
                         }
-                    } else null
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "#$rank",
-                            style = MaterialTheme.typography.titleMedium.tabular(),
-                            fontWeight = FontWeight.Bold,
-                            color = if (rank == 1) colors.fresh else colors.inkSecondary,
-                            modifier = Modifier.width(32.dp)
-                        )
-
-                        AvatarBadge(
-                            avatarId = entry.avatarId,
-                            size = 44.dp,
-                            selected = entry.isCurrentUser || entry.isPrimaryRival,
-                            animated = true
-                        )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = entry.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.inkPrimary
-                                )
-                                if (entry.isPrimaryRival) {
-                                    Text(
-                                        text = "RIVAL",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.strained,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                    )
+                    .then(
+                        if (!entry.isCurrentUser) {
+                            Modifier.clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.selectRival(entry.id)
+                                Toast.makeText(
+                                    context,
+                                    "Now battling ${entry.displayName} 1v1",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                            Text(
-                                text = "\uD83D\uDD25 ${entry.streakDays}d streak",
-                                style = MaterialTheme.typography.bodySmall.tabular(),
-                                color = colors.inkSecondary
-                            )
-                        }
+                        } else Modifier
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
 
-                        Column(horizontalAlignment = Alignment.End) {
+                Row(
+                    modifier = rowModifier,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "#$rank",
+                        style = MaterialTheme.typography.titleMedium.tabular(),
+                        fontWeight = FontWeight.Bold,
+                        color = if (rank == 1) colors.fresh else colors.inkSecondary,
+                        modifier = Modifier.width(32.dp)
+                    )
+
+                    AvatarBadge(
+                        avatarId = entry.avatarId,
+                        size = 44.dp,
+                        selected = entry.isCurrentUser || entry.isPrimaryRival,
+                        animated = true
+                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                text = "${entry.dailyCount} reels",
-                                style = MaterialTheme.typography.titleMedium.tabular(),
-                                fontWeight = FontWeight.Bold,
+                                text = entry.displayName,
+                                style = MaterialTheme.typography.titleSmall,
                                 color = colors.inkPrimary
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            StatusPill(
-                                text = neuro.badgeLabel,
-                                accentColor = stateColor,
-                                containerColor = stateSoft,
-                                leadingDot = false
-                            )
-                        }
-
-                        if (!entry.isCurrentUser) {
-                            IconButton(
-                                onClick = { viewModel.deleteFriend(entry.id) },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Remove rival",
-                                    tint = colors.inkSecondary
+                            if (entry.isPrimaryRival) {
+                                Text(
+                                    text = "RIVAL",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.strained,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+                        Text(
+                            text = "\uD83D\uDD25 ${entry.streakDays}d streak",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = colors.inkSecondary
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${entry.dailyCount} reels",
+                            style = MaterialTheme.typography.titleMedium.tabular(),
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        StatusPill(
+                            text = neuro.badgeLabel,
+                            accentColor = stateColor,
+                            containerColor = stateSoft,
+                            leadingDot = false
+                        )
+                    }
+
+                    if (!entry.isCurrentUser) {
+                        IconButton(
+                            onClick = { viewModel.deleteFriend(entry.id) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove rival",
+                                tint = colors.inkSecondary
+                            )
                         }
                     }
                 }

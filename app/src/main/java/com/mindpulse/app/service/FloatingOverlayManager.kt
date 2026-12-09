@@ -1,9 +1,11 @@
 package com.mindpulse.app.service
 
+import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -12,10 +14,12 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -38,13 +42,16 @@ import com.mindpulse.app.domain.model.DailySummary
 import com.mindpulse.app.domain.model.FriendRival
 import com.mindpulse.app.domain.model.NeuroState
 import com.mindpulse.app.domain.model.SupportedPlatform
+import com.mindpulse.app.ui.components.toDrawableRes
 import com.mindpulse.app.widget.AvatarBitmapRenderer
 import com.mindpulse.app.widget.NeuroCoreBitmapRenderer
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.lang.ref.WeakReference
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.EnumMap
 import java.util.Locale
+import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -99,8 +106,51 @@ class FloatingOverlayManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val windowManager: WindowManager?
-        get() = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+    private var accessibilityServiceRef: WeakReference<AccessibilityService> = WeakReference(null)
+    private val viewWindowManagers = WeakHashMap<View, WindowManager>()
+
+    private fun activeOverlayContext(): Context = accessibilityServiceRef.get() ?: context
+
+    private fun activeWindowManager(): WindowManager? =
+        (accessibilityServiceRef.get()?.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?: (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+
+    private fun overlayWindowType(): Int =
+        if (accessibilityServiceRef.get() != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+
+    fun canShowLiveOverlay(): Boolean =
+        accessibilityServiceRef.get() != null || Settings.canDrawOverlays(context)
+
+    fun attachAccessibilityServiceContext(service: AccessibilityService) {
+        mainHandler.post {
+            val previous = accessibilityServiceRef.get()
+            accessibilityServiceRef = WeakReference(service)
+            if (previous != service && pillRoot != null) {
+                detachPopupInternal()
+                detachPillInternal()
+                livePillActive = false
+            }
+        }
+    }
+
+    fun detachAccessibilityServiceContext(service: AccessibilityService) {
+        mainHandler.post {
+            if (accessibilityServiceRef.get() === service || accessibilityServiceRef.get() == null) {
+                mainHandler.removeCallbacks(hidePillRunnable)
+                mainHandler.removeCallbacks(previewReminderRunnable)
+                detachPopupInternal()
+                detachPillInternal()
+                hideSpeedBumpBannerInternal()
+                livePillActive = false
+                isPreviewMode = false
+                accessibilityServiceRef = WeakReference(null)
+            }
+        }
+    }
 
     private val trackedPillViews = LinkedHashSet<View>()
     private val trackedPopupViews = LinkedHashSet<View>()
@@ -117,6 +167,7 @@ class FloatingOverlayManager @Inject constructor(
     private var pillLayoutParams: WindowManager.LayoutParams? = null
     private var idlePulseAnimator: ValueAnimator? = null
     private var isIncrementAnimating: Boolean = false
+    private var lastRenderedNeuroState: NeuroState? = null
 
     private var popupRoot: View? = null
     private var speedBumpContainer: LinearLayout? = null
@@ -145,6 +196,7 @@ class FloatingOverlayManager @Inject constructor(
             livePillActive = false
             isPreviewMode = false
         }
+        Log.d(DETECTOR_LOG_TAG, "overlay=HIDDEN (reason=exit_debounce_or_preview_end)")
     }
 
     private val hideReminderRunnable = Runnable { hideReminderInternal() }
@@ -164,7 +216,7 @@ class FloatingOverlayManager @Inject constructor(
     fun isPopupVisible(): Boolean = popupActive
 
     fun showOrUpdateLivePill(data: PillHudData) {
-        if (!Settings.canDrawOverlays(context)) return
+        if (!canShowLiveOverlay()) return
         mainHandler.post {
             isPreviewMode = false
             livePillActive = true
@@ -186,7 +238,7 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     fun showTestPill(data: PillHudData, durationMs: Long = DEFAULT_PREVIEW_DURATION_MS) {
-        if (!Settings.canDrawOverlays(context)) return
+        if (!canShowLiveOverlay()) return
         mainHandler.post {
             isPreviewMode = true
             livePillActive = false
@@ -207,14 +259,14 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     fun showPillReminder(message: String, isUrgent: Boolean = false) {
-        if (!Settings.canDrawOverlays(context)) return
+        if (!canShowLiveOverlay()) return
         mainHandler.post {
             if (pillRoot == null || popupActive) return@post
             showPillReminderInternal(message, isUrgent)
         }
     }
 
-    fun scheduleHideLivePill(delayMs: Long = 350L) {
+    fun scheduleHideLivePill(delayMs: Long = 400L) {
         mainHandler.post {
             if (isPreviewMode || popupActive) return@post
             mainHandler.removeCallbacks(hidePillRunnable)
@@ -255,7 +307,7 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     fun showSpeedBumpBanner(consecutiveReels: Int) {
-        if (!Settings.canDrawOverlays(context)) return
+        if (!canShowLiveOverlay()) return
         mainHandler.post {
             mainHandler.removeCallbacks(dismissSpeedBumpRunnable)
             ensureSpeedBumpAttached()
@@ -272,17 +324,89 @@ class FloatingOverlayManager @Inject constructor(
         }
     }
 
+    private fun applyDisplayCutoutFlags(params: WindowManager.LayoutParams) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
+    private fun safeAddView(wm: WindowManager, view: View, params: WindowManager.LayoutParams): Boolean {
+        applyDisplayCutoutFlags(params)
+        val primaryAdded = try {
+            if (view.isAttachedToWindow) {
+                false
+            } else {
+                wm.addView(view, params)
+                viewWindowManagers[view] = wm
+                true
+            }
+        } catch (e: WindowManager.BadTokenException) {
+            Log.w(DETECTOR_LOG_TAG, "Overlay addView BadTokenException: ${e.message}")
+            false
+        } catch (e: IllegalArgumentException) {
+            Log.w(DETECTOR_LOG_TAG, "Overlay addView IllegalArgumentException: ${e.message}")
+            false
+        } catch (e: SecurityException) {
+            Log.w(DETECTOR_LOG_TAG, "Overlay addView SecurityException: ${e.message}")
+            false
+        } catch (e: IllegalStateException) {
+            Log.w(DETECTOR_LOG_TAG, "Overlay addView IllegalStateException: ${e.message}")
+            false
+        }
+
+        if (primaryAdded) return true
+
+        // Automatic dual-layer fallback if TYPE_ACCESSIBILITY_OVERLAY is rejected by OEM skin
+        if (params.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY &&
+            Settings.canDrawOverlays(context) &&
+            !view.isAttachedToWindow
+        ) {
+            val fallbackWm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
+            params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            return try {
+                fallbackWm.addView(view, params)
+                viewWindowManagers[view] = fallbackWm
+                Log.w(DETECTOR_LOG_TAG, "Fallback attached via TYPE_APPLICATION_OVERLAY")
+                true
+            } catch (e: Exception) {
+                Log.w(DETECTOR_LOG_TAG, "Fallback overlay addView failed: ${e.message}")
+                false
+            }
+        }
+        return false
+    }
+
+    private fun safeUpdateViewLayout(wm: WindowManager, view: View, params: WindowManager.LayoutParams) {
+        if (!view.isAttachedToWindow) return
+        val boundWm = viewWindowManagers[view] ?: wm
+        try {
+            boundWm.updateViewLayout(view, params)
+        } catch (_: IllegalArgumentException) {
+            // View detached asynchronously before frame update
+        } catch (_: WindowManager.BadTokenException) {
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    private fun safeRemoveView(view: View) {
+        val wm = viewWindowManagers.remove(view) ?: activeWindowManager() ?: return
+        try {
+            if (view.isAttachedToWindow || view.parent != null) {
+                wm.removeViewImmediate(view)
+            }
+        } catch (_: IllegalArgumentException) {
+        } catch (_: WindowManager.BadTokenException) {
+        } catch (_: IllegalStateException) {
+        }
+    }
+
     private fun detachPillInternal() {
         idlePulseAnimator?.cancel()
         idlePulseAnimator = null
         isIncrementAnimating = false
         hideReminderInternal()
-        val wm = windowManager
-        trackedPillViews.toList().forEach { view ->
-            if (wm != null) {
-                runCatching { wm.removeViewImmediate(view) }
-            }
-        }
+        trackedPillViews.toList().forEach { view -> safeRemoveView(view) }
         trackedPillViews.clear()
         pillRoot = null
         pillOrbFrame = null
@@ -290,26 +414,17 @@ class FloatingOverlayManager @Inject constructor(
         pillCountBadge = null
         pillLayoutParams = null
         lastDisplayedCount = -1
+        lastRenderedNeuroState = null
     }
 
     private fun hideReminderInternal() {
         mainHandler.removeCallbacks(hideReminderRunnable)
-        val wm = windowManager
-        trackedReminderViews.toList().forEach { view ->
-            if (wm != null) {
-                runCatching { wm.removeViewImmediate(view) }
-            }
-        }
+        trackedReminderViews.toList().forEach { view -> safeRemoveView(view) }
         trackedReminderViews.clear()
     }
 
     private fun detachPopupInternal() {
-        val wm = windowManager
-        trackedPopupViews.toList().forEach { view ->
-            if (wm != null) {
-                runCatching { wm.removeViewImmediate(view) }
-            }
-        }
+        trackedPopupViews.toList().forEach { view -> safeRemoveView(view) }
         trackedPopupViews.clear()
         popupRoot = null
         popupActive = false
@@ -342,43 +457,40 @@ class FloatingOverlayManager @Inject constructor(
 
     private fun hideSpeedBumpBannerInternal() {
         mainHandler.removeCallbacks(dismissSpeedBumpRunnable)
-        val wm = windowManager
-        trackedBannerViews.toList().forEach { view ->
-            if (wm != null) {
-                runCatching { wm.removeViewImmediate(view) }
-            }
-        }
+        trackedBannerViews.toList().forEach { view -> safeRemoveView(view) }
         trackedBannerViews.clear()
         speedBumpContainer = null
         speedBumpText = null
     }
 
     private fun ensurePillAttached(): Boolean {
-        if (pillRoot != null) {
+        val currentRoot = pillRoot
+        if (currentRoot != null && currentRoot.isAttachedToWindow) {
             return false
         }
         detachPillInternal()
-        val wm = windowManager ?: return false
+        val wm = activeWindowManager() ?: return false
+        val uiContext = activeOverlayContext()
 
-        val metrics = context.resources.displayMetrics
+        val metrics = uiContext.resources.displayMetrics
         val screenWidth = metrics.widthPixels.coerceAtLeast(dp(320))
         val screenHeight = metrics.heightPixels.coerceAtLeast(dp(480))
         val containerWidth = dp(62)
         val containerHeight = dp(72)
 
-        val mascotImage = ImageView(context).apply {
+        val mascotImage = ImageView(uiContext).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER)
         }
 
-        val orbFrame = FrameLayout(context).apply {
+        val orbFrame = FrameLayout(uiContext).apply {
             layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             elevation = dp(8).toFloat()
             background = orbBackground(Color.parseColor("#10B981"))
             addView(mascotImage)
         }
 
-        val countBadge = TextView(context).apply {
+        val countBadge = TextView(uiContext).apply {
             setTextColor(Color.parseColor("#111827"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -397,7 +509,7 @@ class FloatingOverlayManager @Inject constructor(
             background = countBadgeBackground(Color.parseColor("#10B981"))
         }
 
-        val container = FrameLayout(context).apply {
+        val container = FrameLayout(uiContext).apply {
             clipChildren = false
             clipToPadding = false
             layoutParams = FrameLayout.LayoutParams(containerWidth, containerHeight)
@@ -405,21 +517,25 @@ class FloatingOverlayManager @Inject constructor(
             addView(countBadge)
         }
 
-        val defaultX = ((screenWidth - containerWidth) / 2).coerceAtLeast(dp(8))
-        val defaultY = dp(44)
-        val maxInitialX = (screenWidth - containerWidth - dp(8)).coerceAtLeast(dp(8))
-        val maxInitialY = (screenHeight - containerHeight - dp(24)).coerceAtLeast(dp(32))
+        // Safe top/end margins so the pill never collides with top status bar or Reels/Shorts mute icons
+        val defaultEndMargin = dp(14)
+        val defaultTopMargin = dp(116)
+        val maxInitialEndX = (screenWidth - containerWidth - dp(8)).coerceAtLeast(dp(8))
+        val maxInitialTopY = (screenHeight - containerHeight - dp(24)).coerceAtLeast(dp(48))
 
         val params = WindowManager.LayoutParams(
             containerWidth,
             containerHeight,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (savedX ?: defaultX).coerceIn(dp(8), maxInitialX)
-            y = (savedY ?: defaultY).coerceIn(dp(32), maxInitialY)
+            gravity = Gravity.TOP or Gravity.END
+            x = (savedX ?: defaultEndMargin).coerceIn(dp(8), maxInitialEndX)
+            y = (savedY ?: defaultTopMargin).coerceIn(dp(48), maxInitialTopY)
         }
 
         var initialX = 0
@@ -438,7 +554,7 @@ class FloatingOverlayManager @Inject constructor(
 
         container.setOnTouchListener { v, event ->
             val maxX = (screenWidth - containerWidth - dp(8)).coerceAtLeast(dp(8))
-            val maxY = (screenHeight - containerHeight - dp(24)).coerceAtLeast(dp(32))
+            val maxY = (screenHeight - containerHeight - dp(24)).coerceAtLeast(dp(48))
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -461,12 +577,13 @@ class FloatingOverlayManager @Inject constructor(
                         hideReminderInternal()
                     }
                     if (isDrag) {
-                        params.x = (initialX + dx).coerceIn(dp(8), maxX)
-                        params.y = (initialY + dy).coerceIn(dp(32), maxY)
+                        // Gravity.TOP | Gravity.END: x increases inward (leftward) from screen end edge
+                        params.x = (initialX - dx).coerceIn(dp(8), maxX)
+                        params.y = (initialY + dy).coerceIn(dp(48), maxY)
                         savedX = params.x
                         savedY = params.y
-                        if (v in trackedPillViews) {
-                            runCatching { wm.updateViewLayout(v, params) }
+                        if (trackedPillViews.contains(v)) {
+                            safeUpdateViewLayout(wm, v, params)
                         }
                     }
                     true
@@ -488,8 +605,8 @@ class FloatingOverlayManager @Inject constructor(
             }
         }
 
-        val attached = runCatching {
-            wm.addView(container, params)
+        val attached = safeAddView(wm, container, params)
+        if (attached) {
             trackedPillViews.add(container)
             pillRoot = container
             pillOrbFrame = orbFrame
@@ -497,7 +614,7 @@ class FloatingOverlayManager @Inject constructor(
             pillCountBadge = countBadge
             pillLayoutParams = params
             startIdlePulseAnimator()
-        }.isSuccess
+        }
 
         return attached
     }
@@ -532,12 +649,13 @@ class FloatingOverlayManager @Inject constructor(
         animatePop: Boolean
     ) {
         val stateColor = colorForState(data.neuroState)
-        pillOrbFrame?.background = orbBackground(stateColor)
-        pillMascotImage?.setImageBitmap(cachedNeuroBitmap(data.neuroState, dp(42)))
-        pillCountBadge?.apply {
-            text = data.todayCount.toString()
-            background = countBadgeBackground(stateColor)
+        if (lastRenderedNeuroState != data.neuroState) {
+            lastRenderedNeuroState = data.neuroState
+            pillOrbFrame?.background = orbBackground(stateColor)
+            pillMascotImage?.setImageBitmap(cachedNeuroBitmap(data.neuroState, dp(42)))
+            pillCountBadge?.background = countBadgeBackground(stateColor)
         }
+        pillCountBadge?.text = data.todayCount.toString()
 
         val orb = pillOrbFrame
         val badge = pillCountBadge
@@ -574,11 +692,12 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     private fun showPillReminderInternal(message: String, isUrgent: Boolean) {
-        val wm = windowManager ?: return
+        val wm = activeWindowManager() ?: return
+        val uiContext = activeOverlayContext()
         hideReminderInternal()
         if (pillRoot == null || popupActive) return
 
-        val metrics = context.resources.displayMetrics
+        val metrics = uiContext.resources.displayMetrics
         val screenWidth = metrics.widthPixels.coerceAtLeast(dp(320))
         val screenHeight = metrics.heightPixels.coerceAtLeast(dp(480))
         val borderColor = if (isUrgent) {
@@ -587,7 +706,7 @@ class FloatingOverlayManager @Inject constructor(
             colorForState(currentHudData?.neuroState ?: NeuroState.FRESH)
         }
 
-        val dot = View(context).apply {
+        val dot = View(uiContext).apply {
             layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
                 marginEnd = dp(8)
             }
@@ -597,7 +716,7 @@ class FloatingOverlayManager @Inject constructor(
             }
         }
 
-        val label = TextView(context).apply {
+        val label = TextView(uiContext).apply {
             text = message
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -607,7 +726,7 @@ class FloatingOverlayManager @Inject constructor(
             maxWidth = minOf(screenWidth - dp(56), dp(250))
         }
 
-        val bubble = LinearLayout(context).apply {
+        val bubble = LinearLayout(uiContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(14), dp(8))
@@ -635,12 +754,14 @@ class FloatingOverlayManager @Inject constructor(
         val measuredH = bubble.measuredHeight.coerceAtLeast(dp(36))
 
         val pillParams = pillLayoutParams
-        val centerX = (pillParams?.x ?: ((screenWidth - dp(62)) / 2)) + dp(31)
-        val targetX = (centerX - measuredW / 2).coerceIn(dp(14), (screenWidth - measuredW - dp(14)).coerceAtLeast(dp(14)))
-        val pillY = pillParams?.y ?: dp(44)
+        val pillEndMargin = pillParams?.x ?: dp(14)
+        val pillCenterScreenX = screenWidth - pillEndMargin - dp(31)
+        val targetStartX = (pillCenterScreenX - measuredW / 2)
+            .coerceIn(dp(14), (screenWidth - measuredW - dp(14)).coerceAtLeast(dp(14)))
+        val pillY = pillParams?.y ?: dp(116)
         val belowY = pillY + dp(78)
         val targetY = if (belowY + measuredH > screenHeight - dp(48)) {
-            (pillY - measuredH - dp(8)).coerceAtLeast(dp(36))
+            (pillY - measuredH - dp(8)).coerceAtLeast(dp(44))
         } else {
             belowY
         }
@@ -648,21 +769,21 @@ class FloatingOverlayManager @Inject constructor(
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = targetX
+            x = targetStartX
             y = targetY
         }
 
-        val attached = runCatching {
-            wm.addView(bubble, params)
-            trackedReminderViews.add(bubble)
-        }.isSuccess
-
+        val attached = safeAddView(wm, bubble, params)
         if (attached) {
+            trackedReminderViews.add(bubble)
             bubble.animate()
                 .alpha(1f)
                 .translationY(0f)
@@ -673,19 +794,20 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     private fun showHubPopupInternal(data: PillHudData, initialTab: PopupTab) {
-        val wm = windowManager ?: return
+        val wm = activeWindowManager() ?: return
+        val uiContext = activeOverlayContext()
         activeHubTab = initialTab
         detachPopupInternal()
         hideReminderInternal()
         mainHandler.removeCallbacks(hidePillRunnable)
         mainHandler.removeCallbacks(previewReminderRunnable)
 
-        val metrics = context.resources.displayMetrics
+        val metrics = uiContext.resources.displayMetrics
         val screenWidth = metrics.widthPixels.coerceAtLeast(dp(320))
         val screenHeight = metrics.heightPixels.coerceAtLeast(dp(480))
         val cardWidth = minOf(screenWidth - dp(28), dp(370))
 
-        val scrim = BackAwareOverlayRoot(context) { dismissPopupInternal() }.apply {
+        val scrim = BackAwareOverlayRoot(uiContext) { dismissPopupInternal() }.apply {
             setBackgroundColor(Color.parseColor("#A6000000"))
             setOnClickListener { dismissPopupInternal() }
         }
@@ -837,20 +959,19 @@ class FloatingOverlayManager @Inject constructor(
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
 
-        val added = runCatching {
-            wm.addView(scrim, params)
+        val added = safeAddView(wm, scrim, params)
+        if (added) {
             trackedPopupViews.add(scrim)
             popupRoot = scrim
             popupActive = true
             activePopupKind = PopupKind.HUB
-        }.isSuccess
-
-        if (!added) {
+        } else {
             popupActive = false
             activePopupKind = null
         }
@@ -1615,18 +1736,19 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     private fun showHideSheetInternal(data: PillHudData) {
-        val wm = windowManager ?: return
+        val wm = activeWindowManager() ?: return
+        val uiContext = activeOverlayContext()
         detachPopupInternal()
         hideReminderInternal()
         mainHandler.removeCallbacks(hidePillRunnable)
         mainHandler.removeCallbacks(previewReminderRunnable)
 
-        val scrim = BackAwareOverlayRoot(context) { dismissPopupInternal() }.apply {
+        val scrim = BackAwareOverlayRoot(uiContext) { dismissPopupInternal() }.apply {
             setBackgroundColor(Color.parseColor("#A6000000"))
             setOnClickListener { dismissPopupInternal() }
         }
 
-        val sheet = LinearLayout(context).apply {
+        val sheet = LinearLayout(uiContext).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             isFocusable = true
@@ -1763,20 +1885,19 @@ class FloatingOverlayManager @Inject constructor(
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
 
-        val added = runCatching {
-            wm.addView(scrim, params)
+        val added = safeAddView(wm, scrim, params)
+        if (added) {
             trackedPopupViews.add(scrim)
             popupRoot = scrim
             popupActive = true
             activePopupKind = PopupKind.HIDE_SHEET
-        }.isSuccess
-
-        if (!added) {
+        } else {
             popupActive = false
             activePopupKind = null
         }
@@ -2002,21 +2123,36 @@ class FloatingOverlayManager @Inject constructor(
         }
 
     private fun cachedNeuroBitmap(state: NeuroState, sizePx: Int): Bitmap =
-        neuroBitmapCache[state] ?: NeuroCoreBitmapRenderer.render(state, sizePx).also {
-            neuroBitmapCache[state] = it
-        }
+        neuroBitmapCache[state] ?: decodeScaledDrawable(state.toDrawableRes(), sizePx)
+            ?: NeuroCoreBitmapRenderer.render(state, sizePx).also {
+                neuroBitmapCache[state] = it
+            }
 
     private fun cachedAvatarBitmap(avatarId: AvatarId, sizePx: Int): Bitmap =
-        avatarBitmapCache[avatarId] ?: AvatarBitmapRenderer.render(avatarId, sizePx).also {
-            avatarBitmapCache[avatarId] = it
-        }
+        avatarBitmapCache[avatarId] ?: decodeScaledDrawable(avatarId.toDrawableRes(), sizePx)
+            ?: AvatarBitmapRenderer.render(avatarId, sizePx).also {
+                avatarBitmapCache[avatarId] = it
+            }
+
+    private fun decodeScaledDrawable(resId: Int, sizePx: Int): Bitmap? {
+        val decoded = runCatching {
+            BitmapFactory.decodeResource(context.resources, resId)
+        }.getOrNull() ?: return null
+        val target = sizePx.coerceAtLeast(32)
+        if (decoded.width == target && decoded.height == target) return decoded
+        return runCatching {
+            Bitmap.createScaledBitmap(decoded, target, target, true)
+        }.getOrNull() ?: decoded
+    }
 
     private fun ensureSpeedBumpAttached() {
-        if (speedBumpContainer != null) return
+        val existing = speedBumpContainer
+        if (existing != null && existing.isAttachedToWindow) return
         hideSpeedBumpBannerInternal()
-        val wm = windowManager ?: return
+        val wm = activeWindowManager() ?: return
+        val uiContext = activeOverlayContext()
 
-        val textView = TextView(context).apply {
+        val textView = TextView(uiContext).apply {
             setTextColor(Color.parseColor("#111827"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -2024,7 +2160,7 @@ class FloatingOverlayManager @Inject constructor(
             isSingleLine = true
         }
 
-        val container = LinearLayout(context).apply {
+        val container = LinearLayout(uiContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(18), dp(12), dp(18), dp(12))
@@ -2042,16 +2178,18 @@ class FloatingOverlayManager @Inject constructor(
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(64)
         }
 
-        runCatching {
-            wm.addView(container, params)
+        if (safeAddView(wm, container, params)) {
             trackedBannerViews.add(container)
             speedBumpContainer = container
             speedBumpText = textView
@@ -2153,6 +2291,7 @@ class FloatingOverlayManager @Inject constructor(
     }
 
     companion object {
+        const val DETECTOR_LOG_TAG = "MindPulseDetector"
         private const val LONG_PRESS_TIMEOUT_MS = 460L
         private const val DEFAULT_PREVIEW_DURATION_MS = 12_000L
     }

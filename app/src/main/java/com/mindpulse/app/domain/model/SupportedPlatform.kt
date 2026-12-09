@@ -24,8 +24,13 @@ enum class SupportedPlatform(
         tabKeyword = "reels",
         accentColor = InstagramAccent,
         positiveTokens = setOf(
-            "clips_viewer",
+            "clips_viewer_view_pager",
             "clips_video_container",
+            "clips_ufi_component",
+            "reel_viewer_root",
+            "clips_viewer_root",
+            "clips_item_overlay",
+            "clips_viewer",
             "clips_ufi",
             "clips_media",
             "clips_swipe",
@@ -43,9 +48,7 @@ enum class SupportedPlatform(
             "row_thread_composer",
             "direct_message_composer",
             "search_edit_text",
-            "story_viewer",
-            "reel_viewer_root",
-            "comment_composer"
+            "story_viewer"
         )
     ),
     YOUTUBE(
@@ -56,9 +59,11 @@ enum class SupportedPlatform(
         tabKeyword = "shorts",
         accentColor = YouTubeAccent,
         positiveTokens = setOf(
-            "reel_watch",
             "reel_recycler",
+            "reel_watch_player",
+            "shorts_player",
             "reel_player_page_container",
+            "reel_watch",
             "reel_player_overlay",
             "reel_player_view",
             "reel_progress_bar",
@@ -70,7 +75,6 @@ enum class SupportedPlatform(
             "reel_item_container",
             "reel_metapanel",
             "reel_vod_timestamps",
-            "shorts_player",
             "shorts_video_player",
             "shorts_container",
             "shorts_feed"
@@ -78,8 +82,7 @@ enum class SupportedPlatform(
         excludedTokens = setOf(
             "search_edit_text",
             "watch_while_time_bar",
-            "live_chat_text_message",
-            "comment_composer"
+            "live_chat_text_message"
         )
     ),
     FACEBOOK(
@@ -94,15 +97,18 @@ enum class SupportedPlatform(
             "fb_shorts_viewer",
             "fb_shorts_player",
             "fb_shorts_video",
+            "fb_shorts",
             "reels_player",
             "reels_ufi",
             "reels_overlay",
-            "short_form_video_viewer"
+            "short_form_video_viewer",
+            "inspiration_reels",
+            "video_reels"
         ),
         excludedTokens = setOf(
             "messenger_inbox",
             "search_box",
-            "comment_input"
+            "story_viewer"
         )
     ),
     SNAPCHAT(
@@ -128,7 +134,10 @@ enum class SupportedPlatform(
     );
 
     companion object {
-        fun fromPackageName(pkg: String?): SupportedPlatform? =
-            entries.firstOrNull { it.packageName == pkg }
+        fun fromPackageName(pkg: String?): SupportedPlatform? = when (pkg) {
+            "com.instagram.lite" -> INSTAGRAM
+            "com.facebook.lite" -> FACEBOOK
+            else -> entries.firstOrNull { it.packageName == pkg }
+        }
     }
 }

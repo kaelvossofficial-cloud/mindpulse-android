@@ -2,7 +2,6 @@ package com.mindpulse.app.widget
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -35,6 +34,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.mindpulse.app.MainActivity
+import com.mindpulse.app.R
+import com.mindpulse.app.ui.components.toDrawableRes
 
 class ScrollBattleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ScrollBattleWidget()
@@ -43,9 +44,6 @@ class ScrollBattleWidgetReceiver : GlanceAppWidgetReceiver() {
 class ScrollBattleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateLoader.load(context)
-        val mascotBitmap = NeuroCoreBitmapRenderer.render(snapshot.neuroState, sizePx = 132)
-        val userAvatarBitmap = AvatarBitmapRenderer.render(snapshot.userAvatarId, sizePx = 80)
-        val rivalAvatarBitmap = snapshot.rivalAvatarId?.let { AvatarBitmapRenderer.render(it, sizePx = 80) }
 
         val openBattlesIntent = Intent(context, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_START_TAB, "battles")
@@ -55,9 +53,6 @@ class ScrollBattleWidget : GlanceAppWidget() {
         provideContent {
             ScrollBattleWidgetContent(
                 snapshot = snapshot,
-                mascotBitmap = mascotBitmap,
-                userAvatarBitmap = userAvatarBitmap,
-                rivalAvatarBitmap = rivalAvatarBitmap,
                 openBattlesIntent = openBattlesIntent
             )
         }
@@ -67,9 +62,6 @@ class ScrollBattleWidget : GlanceAppWidget() {
 @Composable
 private fun ScrollBattleWidgetContent(
     snapshot: WidgetStateSnapshot,
-    mascotBitmap: Bitmap,
-    userAvatarBitmap: Bitmap,
-    rivalAvatarBitmap: Bitmap?,
     openBattlesIntent: Intent
 ) {
     val accent = stateAccentColor(snapshot.neuroState)
@@ -105,7 +97,7 @@ private fun ScrollBattleWidgetContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    provider = ImageProvider(mascotBitmap),
+                    provider = ImageProvider(snapshot.neuroState.toDrawableRes()),
                     contentDescription = snapshot.neuroState.title,
                     modifier = GlanceModifier.size(44.dp)
                 )
@@ -119,14 +111,29 @@ private fun ScrollBattleWidgetContent(
                             fontWeight = FontWeight.Bold
                         )
                     )
-                    Text(
-                        text = "${snapshot.neuroState.title} • ${snapshot.focusScore}pt • \uD83D\uDD25 ${snapshot.streakDays}d",
-                        style = TextStyle(
-                            color = ColorProvider(accent),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${snapshot.neuroState.title} • ${snapshot.focusScore}pt • ",
+                            style = TextStyle(
+                                color = ColorProvider(accent),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         )
-                    )
+                        Image(
+                            provider = ImageProvider(R.drawable.badge_streak_flame),
+                            contentDescription = null,
+                            modifier = GlanceModifier.size(11.dp)
+                        )
+                        Text(
+                            text = " ${snapshot.streakDays}d",
+                            style = TextStyle(
+                                color = ColorProvider(accent),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        )
+                    }
                 }
                 Box(
                     modifier = GlanceModifier
@@ -167,7 +174,7 @@ private fun ScrollBattleWidgetContent(
 
             Spacer(modifier = GlanceModifier.height(9.dp))
 
-            // Bottom editorial strip with cute companion avatars
+            // Bottom editorial strip with frosted-crystal companion avatars
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
@@ -177,12 +184,13 @@ private fun ScrollBattleWidgetContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    provider = ImageProvider(userAvatarBitmap),
+                    provider = ImageProvider(snapshot.userAvatarId.toDrawableRes()),
                     contentDescription = snapshot.userName,
                     modifier = GlanceModifier.size(22.dp)
                 )
                 Spacer(modifier = GlanceModifier.width(6.dp))
-                if (hasRival && rivalAvatarBitmap != null) {
+                val rivalAvatarId = snapshot.rivalAvatarId
+                if (hasRival && rivalAvatarId != null) {
                     Text(
                         text = "You ${snapshot.todayCount} vs",
                         style = TextStyle(
@@ -193,7 +201,7 @@ private fun ScrollBattleWidgetContent(
                     )
                     Spacer(modifier = GlanceModifier.width(5.dp))
                     Image(
-                        provider = ImageProvider(rivalAvatarBitmap),
+                        provider = ImageProvider(rivalAvatarId.toDrawableRes()),
                         contentDescription = snapshot.rivalName,
                         modifier = GlanceModifier.size(22.dp)
                     )
